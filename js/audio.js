@@ -127,16 +127,44 @@ class SoundEngine {
     });
   }
 
-  announce(text) {
-    if (!this.enabled || !this.voiceEnabled || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 1.05;
-      utter.pitch = 0.88;
-      utter.volume = 0.65;
-      window.speechSynthesis.speak(utter);
-    } catch (e) {}
+  announce(textOrKey, opts = {}) {
+    if (!this.enabled || !this.voiceEnabled) return;
+    const key = this._resolveAnnouncerKey(textOrKey);
+    if (!key) return;
+    const url = `assets/audio/announcer/${key}.mp3`;
+    this._playStudioClip(url, {
+      channel: 'announcer',
+      vol: opts.vol != null ? opts.vol : 0.92,
+      rate: opts.rate || 1.0,
+      pan: 0,
+      dist: 0,
+    });
+  }
+
+  _resolveAnnouncerKey(input) {
+    if (!input) return null;
+    const raw = String(input).trim();
+    if (/^[a-z0-9_]+$/.test(raw)) return raw;
+    const low = raw.toLowerCase();
+    if (low.includes('firing range')) return 'firing_range';
+    if (low.includes('champion squad') || low.includes('bifrost launch')) return 'champion_squad';
+    if (low.includes('quick drop') || low.includes('weapons hot')) return 'quick_drop';
+    if (low.includes('first blood')) return 'first_blood';
+    if (low.includes('double kill')) return 'double_kill';
+    if (low.includes('triple kill')) return 'triple_kill';
+    if (low.includes('godlike') || low.includes('rampage')) return 'godlike_rampage';
+    if (low.includes('kill leader')) return 'kill_leader';
+    if (low.includes('care package')) return 'care_package';
+    if (low.includes('dropship inbound') || low.includes('respawned')) return 'respawn';
+    if (low.includes('survey beacon')) return 'survey_beacon';
+    if (low.includes('round 1') || low.includes('round one')) return 'ring_1';
+    if (low.includes('round 2') || low.includes('round two')) return 'ring_2';
+    if (low.includes('round 3') || low.includes('round three')) return 'ring_3';
+    if (low.includes('round 4') || low.includes('round four') || low.includes('final ring')) return 'ring_4';
+    if (low.includes('champion of asgard')) return 'champion';
+    if (low.includes('squad eliminated')) return 'squad_eliminated';
+    if (low.includes('squad wiped')) return 'squad_wiped';
+    return null;
   }
 
   // Helper: Connect node through 3D StereoPannerNode (P2-1 Spatial Audio)
@@ -769,49 +797,202 @@ Object.assign(SoundEngine.prototype, {
     if (am) am.stop(tEnd);
   },
 
+  _voiceBuffers: new Map(),
+  _voiceLoading: new Map(),
+  _activeChannelNodes: {},
+  _activeChannelAudio: {},
+  _lastHeroLineAt: 0,
+
+  _normalizeHeroId(heroId) {
+    const valid = ['loki', 'thor', 'hades', 'zeus', 'hela', 'valkyrie'];
+    const id = String(heroId || 'thor').toLowerCase();
+    return valid.includes(id) ? id : 'thor';
+  },
+
+  _loadVoiceBuffer(url) {
+    if (this._voiceBuffers.has(url)) return Promise.resolve(this._voiceBuffers.get(url));
+    if (this._voiceLoading.has(url)) return this._voiceLoading.get(url);
+    const p = fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => {
+        if (!arr || !this.ctx) return null;
+        return this.ctx.decodeAudioData(arr.slice(0));
+      })
+      .then((decoded) => {
+        if (decoded) this._voiceBuffers.set(url, decoded);
+        this._voiceLoading.delete(url);
+        return decoded;
+      })
+      .catch(() => {
+        this._voiceLoading.delete(url);
+        return null;
+      });
+    this._voiceLoading.set(url, p);
+    return p;
+  },
+
+  preloadHeroVoices(heroId) {
+    const h = this._normalizeHeroId(heroId);
+    const keys = [
+      'lobby_select', 'lobby_ready', 'lobby_idle',
+      'tactical', 'ultimate', 'kill', 'holospray', 'heal',
+      'ping_enemy', 'ping_go', 'ping_defend', 'ping_loot', 'victory',
+      'jump', 'land', 'effort', 'hurt', 'hurtBig', 'knock', 'death',
+    ];
+    if (this.ctx) {
+      keys.forEach((k) => this._loadVoiceBuffer(`assets/audio/heroes/${h}/${k}.mp3`));
+    }
+  },
+
+  preloadAnnouncer() {
+    if (!this.ctx) return;
+    const keys = [
+      'firing_range', 'champion_squad', 'quick_drop', 'first_blood',
+      'double_kill', 'triple_kill', 'godlike_rampage', 'kill_leader',
+      'care_package', 'respawn', 'survey_beacon',
+      'ring_1', 'ring_2', 'ring_3', 'ring_4',
+      'champion', 'squad_eliminated', 'squad_wiped',
+    ];
+    keys.forEach((k) => this._loadVoiceBuffer(`assets/audio/announcer/${k}.mp3`));
+  },
+
+  _stopChannel(channel) {
+    const prevNode = this._activeChannelNodes[channel];
+    if (prevNode) {
+      try { prevNode.stop(); } catch (e) {}
+      this._activeChannelNodes[channel] = null;
+    }
+    const prevAudio = this._activeChannelAudio[channel];
+    if (prevAudio) {
+      try { prevAudio.pause(); prevAudio.currentTime = 0; } catch (e) {}
+      this._activeChannelAudio[channel] = null;
+    }
+  },
+
+  _playStudioClip(url, opts = {}) {
+    if (!this.enabled || !this.voiceEnabled) return;
+    const channel = opts.channel || 'effort';
+    const dist = opts.dist || 0;
+    const maxDist = opts.maxDist || 58;
+    const att = dist > 0 ? Math.max(0, 1 - dist / maxDist) : 1;
+    if (att <= 0.03) return;
+
+    const vol = Math.max(0, Math.min(1.5, (opts.vol == null ? 0.85 : opts.vol) * Math.max(0.25, this.masterVolume * 2.0) * att));
+    const rate = opts.rate || 1.0;
+
+    // Limit concurrent effort grunts so combat never gets muddy
+    if (channel === 'effort' && this._voiceCount >= 4) return;
+
+    this.init();
+    const ctx = this.ctx;
+
+    if (ctx && ctx.state === 'running') {
+      const playBuf = (buf) => {
+        if (!buf || !this.enabled || !this.voiceEnabled) return;
+        if (channel !== 'effort') this._stopChannel(channel);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = rate;
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(vol, ctx.currentTime);
+
+        if (dist > 6) {
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = Math.max(1200, 7200 * (1 - Math.min(0.7, dist / maxDist)));
+          src.connect(lp);
+          lp.connect(gain);
+        } else {
+          src.connect(gain);
+        }
+        this._connectSpatial(gain, opts.pan || 0);
+
+        if (channel === 'effort') {
+          this._voiceCount++;
+          src.onended = () => { this._voiceCount = Math.max(0, this._voiceCount - 1); };
+        } else {
+          this._activeChannelNodes[channel] = src;
+          src.onended = () => {
+            if (this._activeChannelNodes[channel] === src) this._activeChannelNodes[channel] = null;
+          };
+        }
+        try { src.start(0); } catch (e) {}
+      };
+
+      const cached = this._voiceBuffers.get(url);
+      if (cached) {
+        playBuf(cached);
+        return;
+      }
+      this._loadVoiceBuffer(url).then((buf) => {
+        if (buf) playBuf(buf);
+      });
+      return;
+    }
+
+    // Fallback: HTMLAudioElement (works immediately on first click in Lobby before WebAudio resumes)
+    if (channel !== 'effort') this._stopChannel(channel);
+    try {
+      const a = new Audio(url);
+      a.volume = Math.max(0, Math.min(1, vol));
+      a.playbackRate = rate;
+      if (channel !== 'effort') this._activeChannelAudio[channel] = a;
+      const p = a.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+  },
+
   /**
+   * Play a hero's studio English voice line (lobby, battle callout, ability, ping, victory).
+   * lineKey: 'lobby_select' | 'lobby_ready' | 'lobby_idle' | 'tactical' | 'ultimate' |
+   *          'kill' | 'holospray' | 'heal' | 'ping_enemy' | 'ping_go' | 'ping_defend' | 'ping_loot' | 'victory'
+   */
+  playHeroLine(heroId, lineKey, opts = {}) {
+    if (!this.enabled || !this.voiceEnabled) return;
+    const now = performance.now();
+    const cooldown = opts.cooldownMs != null ? opts.cooldownMs : 350;
+    if (!opts.force && now - this._lastHeroLineAt < cooldown) return;
+    this._lastHeroLineAt = now;
+
+    const h = this._normalizeHeroId(heroId);
+    const url = `assets/audio/heroes/${h}/${lineKey}.mp3`;
+    this._playStudioClip(url, {
+      channel: opts.channel || 'dialogue',
+      vol: opts.vol != null ? opts.vol : 0.9,
+      pan: opts.pan || 0,
+      dist: opts.dist || 0,
+      rate: opts.rate || 1.0,
+    });
+  },
+
+  /**
+   * Combat vocalizations (Voice Lab studio English clips with 3D spatial audio):
    * kind: 'jump' | 'land' | 'hurt' | 'hurtBig' | 'knock' | 'death' | 'effort'
-   * opts: { hero, pan, dist, vol, seed }  (seed varies the pitch per bot)
+   * opts: { hero, pan, dist, vol, seed }
    */
   playVoice(kind, opts = {}) {
-    if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
-    const H = this._VOICE_HEROES[opts.hero] || this._VOICE_HEROES.thor;
+    if (!this.enabled || !this.voiceEnabled) return;
+    const validKinds = ['jump', 'land', 'hurt', 'hurtBig', 'knock', 'death', 'effort'];
+    if (!validKinds.includes(kind)) return;
+    const h = this._normalizeHeroId(opts.hero);
     const seed = opts.seed || 0;
-    const f0 = H.f0 * (1 + (((seed * 37) % 11) - 5) * 0.012) * (0.96 + Math.random() * 0.08);
-    const base = { f0, female: H.female, rough: H.rough, pan: opts.pan || 0, dist: opts.dist || 0 };
-    const vm = opts.vol == null ? 1 : opts.vol;
-    const r = Math.random();
-    switch (kind) {
-      case 'jump':
-        this._vox({ ...base, vowel: r < 0.5 ? 'uh' : 'hng', vowelTo: 'uh', closed: r >= 0.5, dur: 0.13 + r * 0.05,
-          contour: [[0, 1.0], [0.35, 1.12], [1, 0.92]], breath: 0.45, rough: H.rough * 0.3, vol: 0.26 * vm });
-        break;
-      case 'land':
-        this._vox({ ...base, vowel: 'hng', vowelTo: 'uh', closed: true, dur: 0.2 + r * 0.06,
-          contour: [[0, 0.95], [0.3, 1.02], [1, 0.8]], breath: 0.55, rough: H.rough * 0.8 + 0.15, vol: 0.4 * vm });
-        break;
-      case 'effort':
-        this._vox({ ...base, vowel: 'ah', vowelTo: 'uh', dur: 0.14, contour: [[0, 1.08], [1, 0.95]], breath: 0.6, vol: 0.3 * vm });
-        break;
-      case 'hurt':
-        this._vox({ ...base, vowel: r < 0.5 ? 'ah' : 'uh', vowelTo: 'uh', dur: 0.17 + r * 0.1,
-          contour: [[0, 1.25], [0.25, 1.42], [1, 1.02]], breath: 0.35, rough: H.rough + 0.1, vol: 0.5 * vm });
-        break;
-      case 'hurtBig':
-        this._vox({ ...base, vowel: 'ah', vowelTo: 'oh', dur: 0.36 + r * 0.1,
-          contour: [[0, 1.3], [0.2, 1.55], [0.7, 1.2], [1, 0.95]], breath: 0.3, rough: H.rough + 0.3, vol: 0.6 * vm });
-        break;
-      case 'knock':
-        this._vox({ ...base, vowel: 'ah', vowelTo: 'uh', dur: 0.95 + r * 0.2,
-          contour: [[0, 1.3], [0.12, 1.62], [0.45, 1.38], [0.85, 1.0], [1, 0.78]], breath: 0.32, rough: H.rough + 0.4, vol: 0.72 * vm });
-        break;
-      case 'death':
-        this._vox({ ...base, vowel: 'ah', vowelTo: 'oh', dur: 1.1 + r * 0.2,
-          contour: [[0, 1.45], [0.1, 1.7], [0.5, 1.25], [0.9, 0.8], [1, 0.6]], breath: 0.4, rough: H.rough + 0.45, vol: 0.75 * vm });
-        break;
-    }
+    // Slight natural rate variation per bot so same-hero bots still sound distinct
+    const rate = seed ? (0.95 + (((seed * 37) % 11) * 0.01)) : (0.97 + Math.random() * 0.06);
+    const isMajor = kind === 'knock' || kind === 'death';
+    const baseVol = kind === 'jump' || kind === 'land' ? 0.52
+      : kind === 'effort' ? 0.62
+      : kind === 'hurt' ? 0.72
+      : kind === 'hurtBig' ? 0.85
+      : 0.95;
+    const url = `assets/audio/heroes/${h}/${kind}.mp3`;
+    this._playStudioClip(url, {
+      channel: isMajor && !(opts.dist > 1) ? 'dialogue' : 'effort',
+      vol: baseVol * (opts.vol == null ? 1 : opts.vol),
+      pan: opts.pan || 0,
+      dist: opts.dist || 0,
+      rate,
+    });
   },
 
   // ------------------------------------------------------------------ heal item foley

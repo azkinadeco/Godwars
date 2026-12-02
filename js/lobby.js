@@ -394,7 +394,18 @@
     document.querySelectorAll('.lobby-tab-btn').forEach(btn => btn.addEventListener('click', () => {
       document.body.dataset.lobbyTab = btn.dataset.target;
       if (btn.dataset.target !== 'tab-armory') this.updateLobby3DSquad(null);
+      if (btn.dataset.target === 'tab-legends' && window.SFX && window.SFX.playHeroLine) {
+        window.SFX.playHeroLine(this.selectedHeroId, 'lobby_idle', { cooldownMs: 5000 });
+      }
     }));
+    const lobbyCanvas = $('lobby-3d-canvas') || $('game-canvas');
+    if (lobbyCanvas) {
+      lobbyCanvas.addEventListener('click', () => {
+        if (!this.matchActive && document.body.dataset.lobbyTab !== 'tab-armory' && window.SFX && window.SFX.playHeroLine) {
+          window.SFX.playHeroLine(this.selectedHeroId, 'lobby_idle', { cooldownMs: 4500 });
+        }
+      });
+    }
     document.body.dataset.lobbyTab = 'tab-play';
   };
 

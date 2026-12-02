@@ -390,7 +390,7 @@ class GodWarsGame {
              <div class="hero-card-title">${h.title}</div>`;
         btn.addEventListener('click', () => {
           window.SFX.playHitmarker(false, true, false);
-          this.selectHero(h.id);
+          this.selectHero(h.id, true);
         });
         el.appendChild(btn);
       });
@@ -873,10 +873,14 @@ class GodWarsGame {
     this.selectHero(this.selectedHeroId);
   }
 
-  selectHero(heroId) {
+  selectHero(heroId, playVoice = false) {
     this.selectedHeroId = heroId;
     const h = window.GODWARS_DATA.HEROES[heroId];
     if (!h) return;
+    if (window.SFX && window.SFX.preloadHeroVoices) window.SFX.preloadHeroVoices(heroId);
+    if (playVoice && window.SFX && window.SFX.playHeroLine) {
+      window.SFX.playHeroLine(heroId, 'lobby_select', { force: true });
+    }
 
     this.selectedLoadout = [...h.defaultWeapons];
 
@@ -1319,7 +1323,7 @@ class GodWarsGame {
       tile.innerHTML = `<div class="ls-icon">${h.classIcon}</div><div class="ls-name">${h.name}</div><div class="ls-role">${h.role.split('/')[0]}</div>`;
       tile.addEventListener('click', () => {
         window.SFX.playHitmarker(true, true, false);
-        this.selectHero(h.id);
+        this.selectHero(h.id, true);
         roster.querySelectorAll('.ls-hero-tile').forEach(t => t.classList.remove('active'));
         tile.classList.add('active');
         this.updateLegendSelectBanner();
@@ -1329,6 +1333,9 @@ class GodWarsGame {
 
     this.updateLegendSelectBanner();
     modal.classList.remove('hidden');
+    if (window.SFX && window.SFX.playHeroLine) {
+      window.SFX.playHeroLine(this.selectedHeroId, 'lobby_select', { force: true });
+    }
 
     let countdown = 6;
     const timerEl = document.getElementById('ls-timer-count');
@@ -1360,6 +1367,9 @@ class GodWarsGame {
     clearInterval(this.lsInterval);
     const modal = document.getElementById('legend-select-overlay');
     if (modal) modal.classList.add('hidden');
+    if (window.SFX && window.SFX.playHeroLine) {
+      window.SFX.playHeroLine(this.selectedHeroId, 'lobby_ready', { force: true });
+    }
     this.startBattleRoyaleMatch(false, false);
   }
 
@@ -1657,6 +1667,11 @@ class GodWarsGame {
       window.gwSafePointerLock(canvas);
     }
 
+    if (window.SFX) {
+      if (window.SFX.preloadAnnouncer) window.SFX.preloadAnnouncer();
+      if (window.SFX.preloadHeroVoices) window.SFX.preloadHeroVoices(this.selectedHeroId);
+    }
+
     if (!isFiringRange && !instantGroundDrop) {
       this.triggerChampionIntroOverlay();
     } else if (isFiringRange) {
@@ -1664,6 +1679,7 @@ class GodWarsGame {
       window.SFX.announce('Welcome to the Asgard Firing Range.');
     } else {
       this.showBanner(`WELCOME TO ASGARD ROYALE (${this.gameMode.toUpperCase()})`, '#fbbf24');
+      window.SFX.announce('quick_drop');
     }
   }
 
@@ -2685,6 +2701,7 @@ class GodWarsGame {
     this.combat.vfxList.push({ type: 'holospray', mesh: group, baseY: groundY + 0.12, age: 0, maxAge: 28.0 });
 
     window.SFX.playHoloSpray();
+    if (window.SFX.playHeroLine) window.SFX.playHeroLine(p.heroId, 'holospray', { force: true });
     this.showBanner(`${hs.icon} HOLO-SPRAY: ${hs.text} — ${hs.quip}`, hs.color);
   }
 
@@ -2765,6 +2782,10 @@ class GodWarsGame {
     }
 
     window.SFX.playPing(pingType);
+    const pingVoiceKey = pingType === 'enemy' ? 'ping_enemy' : pingType === 'loot' ? 'ping_loot' : pingType === 'defend' ? 'ping_defend' : 'ping_go';
+    if (window.SFX.playHeroLine) {
+      window.SFX.playHeroLine(this.player.heroId, pingVoiceKey, { cooldownMs: 1200 });
+    }
     this.activePing = {
       position: pingPos,
       type: pingType,
@@ -2784,6 +2805,14 @@ class GodWarsGame {
         calloutEl.classList.remove('hidden');
         clearTimeout(this.allyCalloutTimeout);
         this.allyCalloutTimeout = setTimeout(() => calloutEl.classList.add('hidden'), 2800);
+      }
+      if (window.SFX.playHeroLine) {
+        const allyHero = livingAlly.heroId;
+        setTimeout(() => {
+          if (this.matchActive && livingAlly.alive) {
+            window.SFX.playHeroLine(allyHero, pingVoiceKey, { channel: 'ally', vol: 0.78, force: true });
+          }
+        }, 1250);
       }
     }
   }
@@ -3279,6 +3308,9 @@ class GodWarsGame {
 
     const eyePos = this.camera.position.clone();
     const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    if (window.SFX && window.SFX.playHeroLine) {
+      window.SFX.playHeroLine(this.player.heroId, 'tactical', { force: true });
+    }
     this.combat.triggerHeroTactical(this.player, eyePos, lookDir);
   }
 
@@ -3311,6 +3343,9 @@ class GodWarsGame {
 
     const eyePos = this.camera.position.clone();
     const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    if (window.SFX && window.SFX.playHeroLine) {
+      window.SFX.playHeroLine(this.player.heroId, 'ultimate', { force: true });
+    }
     this.combat.triggerHeroUltimate(this.player, eyePos, lookDir);
   }
 
@@ -3494,6 +3529,9 @@ class GodWarsGame {
     if (window.SFX && window.SFX.healStart) {
       if (this._healSfx) window.SFX.healCancel(this._healSfx);
       this._healSfx = window.SFX.healStart(itemKey, hItem.castTime);
+    }
+    if (window.SFX && window.SFX.playHeroLine) {
+      window.SFX.playHeroLine(p.heroId, 'heal', { cooldownMs: 4500 });
     }
   }
 
@@ -5508,11 +5546,18 @@ class GodWarsGame {
         subtitle.textContent = 'YOUR SQUAD CONQUERED THE GOD WARS BATTLE ROYALE (#1 / 16)';
         window.SFX.playAbility('ultimate');
         window.SFX.announce('You are the Champion of Asgard.');
+        const winHero = this.player.heroId;
+        setTimeout(() => {
+          if (window.SFX && window.SFX.playHeroLine) {
+            window.SFX.playHeroLine(winHero, 'victory', { force: true });
+          }
+        }, 2300);
         if (specBtn) specBtn.classList.add('hidden');
       } else {
         title.textContent = 'SQUAD ELIMINATED';
         title.style.color = '#f43f5e';
         subtitle.textContent = `PLACEMENT: #${placement} OF 16 CONTENDERS`;
+        window.SFX.announce('squad_eliminated');
         if (specBtn) specBtn.classList.toggle('hidden', this.bots.filter(b => b.alive).length === 0);
       }
 

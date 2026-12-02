@@ -1478,6 +1478,7 @@ class CombatManager {
       if (killer && killer.isPlayer && victim.teamId !== killer.teamId && this.game.gameMode === 'trios') {
         killer.damageDealt += 50;
         window.SFX.playSquadWipe();
+        window.SFX.announce('squad_wiped');
         this.game.showBanner(`☠️ SQUAD WIPED! (+50 RUNE BONUS)`, '#fbbf24');
       }
     }
@@ -1497,6 +1498,14 @@ class CombatManager {
 
       if (killer.isPlayer) {
         window.SFX.playKillSound();
+        if (window.SFX.playHeroLine) {
+          const kHero = killer.heroId;
+          setTimeout(() => {
+            if (window.SFX && window.SFX.playHeroLine) {
+              window.SFX.playHeroLine(kHero, 'kill', { cooldownMs: 3200 });
+            }
+          }, 420);
+        }
         this.spawnEnergyOrbs(victim.position, 0xfde047, 5);
         this.game.showEliminationPopup(victim.name, victim.heroId, killer.kills);
         if (this.game.registerMultiKillStreak) this.game.registerMultiKillStreak();
