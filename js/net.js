@@ -242,13 +242,13 @@
       const status = document.getElementById('online-status');
       const setStatus = (txt, kind) => { if (status) { status.textContent = txt; status.dataset.kind = kind || ''; status.classList.toggle('hidden', !txt); } };
       if (btn) { btn.disabled = true; btn.dataset.label = btn.dataset.label || btn.textContent; btn.textContent = '⏳ CONNECTING…'; }
-      setStatus(`Menghubungkan ke room ${room}…`, 'info');
+      setStatus(`Connecting to room ${room}…`, 'info');
       try {
         await this.connect(name, room);
       } catch (e) {
         if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label; }
-        const reason = e.message === 'room full' ? 'Room penuh (maks 12 pemain). Coba kode room lain.'
-          : 'Server arena tidak terjangkau. Di Mac jalankan "npm start", lalu buka alamat yang ditampilkan server dari HP di Wi-Fi yang sama.';
+        const reason = e.message === 'room full' ? 'Room full (12 max). Try another code.'
+          : 'Arena server unreachable. Run "npm start" on the host, then open the address it prints from a device on the same Wi-Fi.';
         setStatus(reason, 'error');
         return;
       }
