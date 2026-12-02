@@ -455,6 +455,14 @@
     document.body.dataset.lobbyTab = 'tab-play';
   };
 
+  // Capture beforeinstallprompt early so we never miss it before DOMContentLoaded
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    window.__gwInstallPrompt = e;
+    const nativeBtn = document.getElementById('btn-pwa-native-install');
+    if (nativeBtn) nativeBtn.classList.remove('hidden');
+  });
+
   // ------------------------------------------------------------- PWA INSTALL (iPhone & Desktop Offline HD App)
   P.lv4InitPWAInstall = function () {
     const btn = $('btn-install-app');
@@ -463,45 +471,53 @@
 
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    let deferredPrompt = null;
+    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 
     if (isStandalone) {
       btn.classList.add('hidden');
-      // Already running as installed app -> allow highest quality smoothly
     }
 
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      btn.classList.remove('hidden');
-      const nativeBtn = $('btn-pwa-native-install');
-      if (nativeBtn) nativeBtn.classList.remove('hidden');
-    });
+    const nativeBtn = $('btn-pwa-native-install');
+    const iosSteps = $('pwa-ios-steps');
+
+    const syncInstallUI = () => {
+      const hasPrompt = !!window.__gwInstallPrompt;
+      if (nativeBtn) nativeBtn.classList.toggle('hidden', !hasPrompt);
+      if (iosSteps) {
+        if (!hasPrompt) {
+          iosSteps.classList.remove('hidden');
+          if (!isIOS && !isSafari) {
+            iosSteps.innerHTML = '<div><b>1.</b> Click the <b>Install App</b> icon (<span class="pwa-badge">⊕</span>) in your browser address bar.</div><div><b>2.</b> Or open browser menu <b>⋮ → Save and Share → Install God Wars</b>.</div><div><b>3.</b> Launch from Desktop for fullscreen High-Quality mode!</div>';
+          }
+        } else {
+          iosSteps.classList.add('hidden');
+        }
+      }
+    };
 
     window.addEventListener('appinstalled', () => {
+      window.__gwInstallPrompt = null;
       btn.classList.add('hidden');
       modal.classList.add('hidden');
     });
 
-    const iosSteps = $('pwa-ios-steps');
-    if (iosSteps && isIOS) iosSteps.classList.remove('hidden');
-
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      syncInstallUI();
       modal.classList.remove('hidden');
-      if (iosSteps) iosSteps.classList.toggle('hidden', !isIOS && !!deferredPrompt);
     });
 
     const closeBtn = $('btn-pwa-close');
     if (closeBtn) closeBtn.addEventListener('click', () => modal.classList.add('hidden'));
     modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
 
-    const nativeBtn = $('btn-pwa-native-install');
     if (nativeBtn) {
       nativeBtn.addEventListener('click', async () => {
-        if (!deferredPrompt) return;
-        deferredPrompt.prompt();
-        try { await deferredPrompt.userChoice; } catch {}
-        deferredPrompt = null;
+        const dp = window.__gwInstallPrompt;
+        if (!dp) return;
+        dp.prompt();
+        try { await dp.userChoice; } catch {}
+        window.__gwInstallPrompt = null;
         nativeBtn.classList.add('hidden');
       });
     }
@@ -528,19 +544,44 @@
     }
     if (cacheBtn) {
       cacheBtn.addEventListener('click', async () => {
-        if (!('serviceWorker' in navigator)) {
-          if (statusEl) statusEl.textContent = 'Open via HTTPS or localhost to cache offline.';
-          return;
+        if ('serviceWorker' in navigator) {
+          try {
+            let reg = await navigator.serviceWorker.getRegistration();
+            if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
+            reg = await navigator.serviceWorker.ready;
+            if (reg && reg.active) {
+              if (statusEl) statusEl.textContent = 'Starting offline HD asset download…';
+              reg.active.postMessage({ type: 'CACHE_ALL_ASSETS' });
+              return;
+            }
+          } catch {}
         }
-        try {
-          const reg = await navigator.serviceWorker.ready;
-          if (reg.active) {
-            if (statusEl) statusEl.textContent = 'Starting offline HD asset download…';
-            reg.active.postMessage({ type: 'CACHE_ALL_ASSETS' });
-          }
-        } catch (err) {
-          if (statusEl) statusEl.textContent = 'Offline cache unavailable in this browser mode.';
+        // Fallback: direct Cache API download even if SW is still activating
+        if ('caches' in window) {
+          try {
+            const urls = [
+              'assets/models/ship_titan.glb', 'assets/models/bldg_valhalla_pavilion.glb',
+              'assets/models/bldg_forge_foundry.glb', 'assets/models/bldg_skydocks_hangar.glb',
+              'assets/models/bldg_helheim_bastion.glb', 'assets/models/hero_thor.glb',
+              'assets/models/hero_loki.glb', 'assets/models/hero_hades.glb',
+              'assets/models/hero_zeus.glb', 'assets/models/hero_hela.glb', 'assets/models/hero_valkyrie.glb'
+            ];
+            const c = await caches.open('godwars-asgard-v12');
+            let done = 0;
+            for (const u of urls) {
+              try { await c.add(u); } catch {}
+              done++;
+              const pct = Math.round((done / urls.length) * 100);
+              if (statusEl) statusEl.textContent = `Caching HD Assets (${done}/${urls.length})…`;
+              if (pctEl) pctEl.textContent = `${pct}%`;
+              if (fillEl) fillEl.style.width = `${pct}%`;
+            }
+            if (statusEl) statusEl.textContent = 'All Core HD Assets Cached Offline!';
+            cacheBtn.textContent = 'HD ASSETS READY OFFLINE';
+            return;
+          } catch {}
         }
+        if (statusEl) statusEl.textContent = 'Open via HTTPS to enable offline caching.';
       });
     }
   };

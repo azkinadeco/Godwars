@@ -342,32 +342,6 @@
     <!-- WCAG 1.2.2 English Voice Subtitle / Closed-Caption Ticker -->
     <div id="hud-voice-subtitle" class="hidden" role="status" aria-live="polite"></div>
 
-    <!-- Install App Modal (iPhone Home Screen + Desktop + Offline HD Asset Downloader) -->
-    <div id="pwa-install-modal" class="modal-overlay hidden">
-      <div class="modal-box pwa-modal-box">
-        <div class="pwa-kicker">NATIVE FULLSCREEN • HIGHEST QUALITY • OFFLINE CACHE</div>
-        <h2 class="pwa-title">INSTALL GOD WARS APP</h2>
-        <p id="pwa-install-desc" class="pwa-desc">Install God Wars directly onto your iPhone Home Screen or Desktop and pre-download all 3D models &amp; studio voices for instant zero-lag loading.</p>
-        <div id="pwa-ios-steps" class="pwa-ios-steps hidden">
-          <div><b>1.</b> Tap the <b>Share</b> button (<span class="pwa-badge">↑</span>) at the bottom of Safari.</div>
-          <div><b>2.</b> Scroll down and tap <b>Add to Home Screen</b>.</div>
-          <div><b>3.</b> Open <b>God Wars</b> from your Home Screen for fullscreen High-Quality mode!</div>
-        </div>
-        <div class="pwa-cache-box">
-          <div class="pwa-cache-row">
-            <span id="pwa-cache-status">Offline HD Assets: Ready to Download</span>
-            <b id="pwa-cache-pct">0%</b>
-          </div>
-          <div class="pwa-cache-bar"><div id="pwa-cache-fill"></div></div>
-        </div>
-        <div class="pwa-actions">
-          <button id="btn-pwa-native-install" class="btn-apex-ready hidden">INSTALL TO DEVICE</button>
-          <button id="btn-pwa-cache-hd" class="btn-apex-play">DOWNLOAD HD ASSETS OFFLINE</button>
-          <button id="btn-pwa-close" class="btn-apex-secondary">CLOSE</button>
-        </div>
-      </div>
-    </div>
-
     <!-- Euphoria-Inspired Ultimate Burst Cut-In Banner -->
     <div id="hud-burst-cutin" class="hidden">
       <div class="cutin-inner">
@@ -685,6 +659,32 @@
         <button id="btn-play-again" class="btn-apex-play">PLAY AGAIN</button>
         <button id="btn-spectate-match" class="btn-apex-secondary">SPECTATE</button>
         <button id="btn-back-lobby" class="btn-apex-secondary">LOBBY</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Install App Modal (Top-Level so it opens cleanly in Lobby on iPhone & Desktop!) -->
+  <div id="pwa-install-modal" class="modal-overlay hidden">
+    <div class="modal-box pwa-modal-box">
+      <div class="pwa-kicker">NATIVE FULLSCREEN • HIGHEST QUALITY • OFFLINE CACHE</div>
+      <h2 class="pwa-title">INSTALL GOD WARS APP</h2>
+      <p id="pwa-install-desc" class="pwa-desc">Install God Wars directly onto your iPhone Home Screen or Desktop and pre-download all 3D models &amp; studio voices for instant zero-lag loading.</p>
+      <div id="pwa-ios-steps" class="pwa-ios-steps hidden">
+        <div><b>1.</b> Tap the <b>Share</b> button (<span class="pwa-badge">↑</span>) in Safari.</div>
+        <div><b>2.</b> Scroll down and tap <b>Add to Home Screen</b> (or <b>Add to Dock</b> on Mac).</div>
+        <div><b>3.</b> Launch <b>God Wars</b> from your Home Screen for fullscreen High-Quality mode!</div>
+      </div>
+      <div class="pwa-cache-box">
+        <div class="pwa-cache-row">
+          <span id="pwa-cache-status">Offline HD Assets: Ready to Download</span>
+          <b id="pwa-cache-pct">0%</b>
+        </div>
+        <div class="pwa-cache-bar"><div id="pwa-cache-fill"></div></div>
+      </div>
+      <div class="pwa-actions">
+        <button id="btn-pwa-native-install" class="btn-apex-ready hidden">INSTALL TO DEVICE</button>
+        <button id="btn-pwa-cache-hd" class="btn-apex-play">DOWNLOAD HD ASSETS OFFLINE</button>
+        <button id="btn-pwa-close" class="btn-apex-secondary">CLOSE</button>
       </div>
     </div>
   </div>
