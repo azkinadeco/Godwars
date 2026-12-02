@@ -1018,10 +1018,30 @@ class CombatManager {
     }
   }
 
-  fireWeapon(shooter, origin, dir, weaponData, isMythicGold = false, hopupMult = 1.0) {
+  fireWeapon(shooter, origin, dir, weaponData, isMythicGold = false, hopupMult = 1.0, _pelletPass = false) {
     // Combat dummies pass a weapon id string; normalise so damage/range never go NaN.
     if (typeof weaponData === 'string') weaponData = window.GODWARS_DATA.WEAPONS[weaponData];
     if (!weaponData) weaponData = window.GODWARS_DATA.WEAPONS.m4a1 || Object.values(window.GODWARS_DATA.WEAPONS)[0];
+
+    // BAZOOKA: Launch physical 3D explosive plasma rocket projectile!
+    if (weaponData.isRocket && !_pelletPass) {
+      this.spawnBazookaRocket(shooter, origin, dir, weaponData, hopupMult);
+      return;
+    }
+
+    // SHOTGUN: Multi-pellet buckshot spread!
+    if (weaponData.pellets && weaponData.pellets > 1 && !_pelletPass) {
+      const spread = weaponData.spread || 0.05;
+      for (let i = 0; i < weaponData.pellets; i++) {
+        const pDir = dir.clone();
+        pDir.x += (Math.random() - 0.5) * spread * 1.4;
+        pDir.y += (Math.random() - 0.5) * spread * 1.2;
+        pDir.z += (Math.random() - 0.5) * spread * 1.4;
+        pDir.normalize();
+        this.fireWeapon(shooter, origin, pDir, weaponData, isMythicGold, hopupMult, true);
+      }
+      return;
+    }
     const range = weaponData.range || 160;
     let bestDist = range;
     let hitTarget = null;
@@ -1486,15 +1506,12 @@ class CombatManager {
     if (killer && killer !== victim) {
       killer.kills = (killer.kills || 0) + 1;
 
-      if (killer.heroId === 'hades') {
-        killer.shield = Math.min(killer.maxShield, killer.shield + 45);
-        killer.hp = Math.min(killer.maxHp, killer.hp + 30);
-        if (killer.isPlayer) this.game.showBanner('SOUL SIPHON: +45 SHIELD / +30 HP', '#a855f7');
-      }
-      if (killer.perks && killer.perks.shieldOnKill) {
-        killer.shield = Math.min(killer.maxShield, killer.shield + killer.perks.shieldOnKill);
-        if (killer.isPlayer) this.game.showBanner(`PERK SIPHON: +${killer.perks.shieldOnKill} RUNE ARMOR!`, '#38bdf8');
-      }
+      // Balanced Kill Siphon: restores +10% HP and +15% Shield (never instant full!)
+      const hpGain = Math.round((killer.maxHp || 100) * 0.10);
+      const shGain = Math.round((killer.maxShield || 75) * 0.15);
+      killer.hp = Math.min(killer.maxHp || 100, (killer.hp || 0) + hpGain);
+      killer.shield = Math.min(killer.maxShield || 75, (killer.shield || 0) + shGain);
+      if (killer.isPlayer) this.game.showBanner(`KILL RESTORE: +10% HP / +15% SHIELD`, '#38bdf8');
 
       if (killer.isPlayer) {
         window.SFX.playKillSound();
@@ -1569,6 +1586,45 @@ class CombatManager {
     }
 
     this.game.checkMatchState();
+  }
+
+  spawnBazookaRocket(shooter, origin, dir, weaponData, hopupMult = 1.0) {
+    const rocket = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.08, 0.55, 8),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+    );
+    body.rotation.x = Math.PI / 2;
+    const tip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.24, 8),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = 0.36;
+    const tail = new THREE.Mesh(
+      new THREE.ConeGeometry(0.14, 0.65, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85 })
+    );
+    tail.rotation.x = -Math.PI / 2;
+    tail.position.z = -0.52;
+    rocket.add(body, tip, tail);
+    const startPos = origin.clone().addScaledVector(dir, 1.1);
+    rocket.position.copy(startPos);
+    rocket.lookAt(startPos.clone().add(dir));
+    this.scene.add(rocket);
+
+    this.vfxList.push({
+      type: 'bazooka_rocket',
+      mesh: rocket,
+      shooter,
+      dir: dir.clone().normalize(),
+      speed: 56,
+      dmg: Math.round((weaponData.damage || 115) * hopupMult),
+      radius: weaponData.splashRadius || 8.5,
+      wepName: weaponData.divineName || 'RAGNAROK LAUNCHER',
+      age: 0,
+      maxAge: 4.5,
+    });
   }
 
   spawnDeathBox(victim) {
@@ -2064,6 +2120,40 @@ class CombatManager {
         if (v.age >= v.maxAge) {
           this.scene.remove(v.mesh);
           v.mesh.geometry.dispose(); v.mesh.material.dispose();
+          this.vfxList.splice(i, 1);
+        }
+      } else if (v.type === 'bazooka_rocket') {
+        const stepDist = v.speed * dt;
+        const p0 = v.mesh.position.clone();
+        const solidHit = this._solidHit || (this._solidHit = { c: null, nx: 0, ny: 0, nz: 0 });
+        const tSolid = this.game.world.raycastSolids(p0.x, p0.y, p0.z, v.dir.x, v.dir.y, v.dir.z, stepDist + 0.35, solidHit);
+        let exploded = tSolid <= stepDist + 0.35 || v.age >= v.maxAge;
+        v.mesh.position.addScaledVector(v.dir, Math.min(stepDist, tSolid));
+        const gY = this.game.world.getGroundHeight(v.mesh.position.x, v.mesh.position.z, v.mesh.position.y);
+        if (v.mesh.position.y <= gY + 0.25) exploded = true;
+        if (!exploded) {
+          const allT = [...this.game.bots, this.game.player];
+          for (const tgt of allT) {
+            if (!tgt || !tgt.alive || !this.isEnemy(v.shooter, tgt)) continue;
+            if (tgt.position.distanceTo(v.mesh.position) < 1.65) { exploded = true; break; }
+          }
+        }
+        if (exploded) {
+          const pos = v.mesh.position.clone();
+          this.spawnExplosionVFX(pos, v.radius, 0xf97316, 0.55);
+          window.SFX.playExplosion(false);
+          if (this.game.player && this.game.player.position.distanceTo(pos) < 16) {
+            this.game.camShake = Math.max(this.game.camShake || 0, 0.35);
+          }
+          const targets = [...this.game.bots, this.game.player].filter(tgt => tgt && tgt.alive && this.isEnemy(v.shooter, tgt));
+          targets.forEach(tgt => {
+            const d = tgt.position.distanceTo(pos);
+            if (d <= v.radius) {
+              const falloff = Math.max(0.35, 1 - (d / v.radius) * 0.65);
+              this.applyDamage(v.shooter, tgt, Math.round(v.dmg * falloff), v.wepName, false, tgt.position);
+            }
+          });
+          this.scene.remove(v.mesh);
           this.vfxList.splice(i, 1);
         }
       } else if (v.type === 'holospray') {

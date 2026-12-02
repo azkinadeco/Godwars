@@ -375,7 +375,7 @@
   const MODE_DESC = {
     trios: 'Squads of 3 · 32 contenders · last squad standing',
     solos: 'Every god for themself · 32 contenders',
-    classic: '10 vs 10 TDM · tight PB/COD arena · first to 60 kills',
+    classic: '5 vs 5 TDM · tight Apex/PB arena · first to 40 kills',
     firing_range: 'Practice range · test weapons and abilities',
     online: 'Play live with friends in a shared room'
   };

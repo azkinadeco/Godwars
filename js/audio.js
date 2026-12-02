@@ -253,7 +253,7 @@ class SoundEngine {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    const freqs = { p90: 1450, kriss: 1780, uzi: 1880, m4a1: 1120, ak47: 820, magnum: 580 };
+    const freqs = { p90: 1450, kriss: 1780, dual_kriss: 1850, uzi: 1880, m4a1: 1120, ak47: 820, magnum: 580, shotgun: 420, sniper: 520, bazooka: 240 };
     filter.frequency.setValueAtTime(freqs[weaponId] || 1200, now);
     filter.Q.setValueAtTime(1.25, now);
 
@@ -1002,6 +1002,8 @@ Object.assign(SoundEngine.prototype, {
    */
   playHeroLine(heroId, lineKey, opts = {}) {
     if (!this.enabled || !this.voiceEnabled) return;
+    // Never play lobby/idle character chatter during active battle!
+    if (window.GAME && window.GAME.matchActive && (lineKey === 'lobby_idle' || lineKey === 'lobby_select')) return;
     const now = performance.now();
     const cooldown = opts.cooldownMs != null ? opts.cooldownMs : 350;
     if (!opts.force && now - this._lastHeroLineAt < cooldown) return;
@@ -1027,7 +1029,8 @@ Object.assign(SoundEngine.prototype, {
    */
   playVoice(kind, opts = {}) {
     if (!this.enabled || !this.voiceEnabled) return;
-    const validKinds = ['jump', 'land', 'hurt', 'hurtBig', 'knock', 'death', 'effort'];
+    // Keep combat impact voices (hurt, hurtBig, knock, death, melee effort); mute passive idle/jump/land chatter in battle
+    const validKinds = ['hurt', 'hurtBig', 'knock', 'death', 'effort'];
     if (!validKinds.includes(kind)) return;
     const h = this._normalizeHeroId(opts.hero);
     const seed = opts.seed || 0;

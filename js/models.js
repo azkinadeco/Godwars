@@ -24,7 +24,7 @@ window.ModelFactory = {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
     this._glbLoading[assetName] = [];
-    const ver = window.GW_ASSET_VER || '20261202a';
+    const ver = window.GW_ASSET_VER || '20261202b';
     this._loader.load(
       `assets/models/${assetName}.glb?v=${ver}`,
       (gltf) => {
@@ -844,6 +844,79 @@ window.ModelFactory = {
       grip.position.set(0, -0.09, 0.08);
       grip.rotation.x = -0.32;
       group.add(barrel, spearTip, grip);
+
+    } else if (weaponId === 'shotgun') {
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.105, 0.36), darkMetal);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.56, 10), silverMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.025, -0.44);
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.48, 10), darkMetal);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(0, -0.025, -0.40);
+      const pump = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.065, 0.22), glowMat);
+      pump.position.set(0, -0.025, -0.34);
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.11, 0.28), darkMetal);
+      stock.position.set(0, -0.03, 0.28);
+      stock.rotation.x = -0.14;
+      group.add(receiver, barrel, tube, pump, stock);
+      group.userData.magMesh = pump;
+
+    } else if (weaponId === 'sniper') {
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.10, 0.42), darkMetal);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 0.78, 10), silverMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.02, -0.58);
+      const railGlow = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.018, 0.62), glowMat);
+      railGlow.position.set(0, 0.052, -0.42);
+      const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.32, 12), darkMetal);
+      scopeTube.rotation.x = Math.PI / 2;
+      scopeTube.position.set(0, 0.11, -0.06);
+      const scopeLens = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 12), glowMat);
+      scopeLens.rotation.x = Math.PI / 2;
+      scopeLens.position.set(0, 0.11, -0.22);
+      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.15, 0.095), goldMat);
+      mag.position.set(0, -0.12, -0.04);
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.11, 0.30), darkMetal);
+      stock.position.set(0, -0.015, 0.32);
+      group.add(receiver, barrel, railGlow, scopeTube, scopeLens, mag, stock);
+      group.userData.magMesh = mag;
+
+    } else if (weaponId === 'dual_kriss') {
+      // Akimbo Twin Kriss Vectors side-by-side!
+      const offsets = isViewModel ? [-0.28, 0.02] : [-0.10, 0.10];
+      offsets.forEach((ox) => {
+        const sub = new THREE.Group();
+        sub.position.set(ox, 0, 0);
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.11, 0.34), darkMetal);
+        const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.14, 0.16), glowMat);
+        shroud.position.set(0, -0.05, -0.14);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.16, 8), silverMat);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.01, -0.24);
+        const mag = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.24, 0.048), goldMat);
+        mag.position.set(0, -0.18, -0.12);
+        mag.rotation.x = 0.25;
+        sub.add(body, shroud, barrel, mag);
+        group.add(sub);
+      });
+
+    } else if (weaponId === 'bazooka') {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.095, 1.05, 14), darkMetal);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(0, 0.05, -0.14);
+      const frontBell = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.088, 0.16, 14), goldMat);
+      frontBell.rotation.x = Math.PI / 2;
+      frontBell.position.set(0, 0.05, -0.68);
+      const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.20, 10), glowMat);
+      warhead.rotation.x = -Math.PI / 2;
+      warhead.position.set(0, 0.05, -0.78);
+      const rearExhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.118, 0.16, 14), goldMat);
+      rearExhaust.rotation.x = Math.PI / 2;
+      rearExhaust.position.set(0, 0.05, 0.42);
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.16, 0.07), darkMetal);
+      grip.position.set(0, -0.10, -0.06);
+      group.add(tube, frontBell, warhead, rearExhaust, grip);
+      group.userData.magMesh = warhead;
     }
 
     // Divine Holographic Rune Reflex Sight

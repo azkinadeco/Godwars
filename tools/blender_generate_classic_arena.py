@@ -155,6 +155,24 @@ for bx, bz in ((-7, 15), (7, 15), (-7, -15), (7, -15)):
     add_box('concrete', bx, 0.6, bz, 2.4, 1.2, 1.0, taper=0.68, bevel=0.06)
     add_box('glow_blue' if bz > 0 else 'glow_red', bx, 0.95, bz, 1.8, 0.1, 0.82)
 
+# 7. Apex Arenas Elevated Sniper Catwalk Bridges (West & East 2nd-Floor Overlooks -> Center!)
+for sx in (-1, 1):
+    # Skybridge deck at y = 4.6m connecting flank halls (x = +/-20) toward Center (x = +/-11)
+    add_box('steel', sx * 15.5, 4.45, 0, 9.0, 0.35, 3.6, bevel=0.05)
+    add_box('gold', sx * 15.5, 4.65, 1.72, 9.0, 0.14, 0.14)
+    add_box('gold', sx * 15.5, 4.65, -1.72, 9.0, 0.14, 0.14)
+    add_box('glow_gold', sx * 15.5, 4.5, 1.82, 8.2, 0.08, 0.08)
+    add_box('glow_gold', sx * 15.5, 4.5, -1.82, 8.2, 0.08, 0.08)
+    # Support angled steel piers
+    add_box('slate', sx * 12.2, 2.2, 0, 0.85, 4.4, 3.2, taper=0.75, bevel=0.06)
+
+# 8. Monumental North & South Team Portal Arches (Asgard Blue South / Helheim Red North)
+for sz, gmat in ((1, 'glow_blue'), (-1, 'glow_red')):
+    add_box('slate', -8.5, 4.0, sz * 31.8, 1.8, 8.0, 1.8, taper=0.72, bevel=0.08)
+    add_box('slate', 8.5, 4.0, sz * 31.8, 1.8, 8.0, 1.8, taper=0.72, bevel=0.08)
+    add_box('gold', 0, 8.1, sz * 31.8, 19.2, 1.1, 2.0, bevel=0.08)
+    add_box(gmat, 0, 7.6, sz * 30.8, 15.5, 0.35, 0.25)
+
 # Assemble & export with clean flat-bevel normals
 objs = []
 for k, bm in BM.items():

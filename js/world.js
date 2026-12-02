@@ -140,6 +140,12 @@ class AsgardWorld {
     addClassicBoxCollider(5.8, 2.2, 0, 1.0, 1.3, 6.5, true);
     addClassicBoxCollider(0, 2.2, 0, 2.4, 1.7, 2.4, true);
 
+    // Elevated Sniper Catwalk Bridges (y = 4.6m) connecting West & East 2nd-Floor Halls toward Center!
+    this.walkableSurfaces.push({ minX: -20, maxX: -11, minZ: -1.8, maxZ: 1.8, y: 4.65, thickness: 0.35, kind: 'metal' });
+    this.walkableSurfaces.push({ minX: 11, maxX: 20, minZ: -1.8, maxZ: 1.8, y: 4.65, thickness: 0.35, kind: 'metal' });
+    addClassicBoxCollider(-12.2, 0, 0, 0.85, 4.4, 3.2, false);
+    addClassicBoxCollider(12.2, 0, 0, 0.85, 4.4, 3.2, false);
+
     // WEST & EAST 2-Story Flank Buildings (with Blender bldg_forge_foundry & bldg_skydocks_hangar!)
     this.buildApexCompoundBuilding(-28, 0, 16, 14, M.darkSteel, M.gold, 2);
     this.buildApexCompoundBuilding(28, 0, 16, 14, M.marbleWall, M.brightGold, 2);
@@ -1723,21 +1729,21 @@ class AsgardWorld {
     // 1. Place 24 Visible 3D Ground Loot Pads inside buildings & on 2nd-floor decks!
     const lootSpots = [
       // Valhalla North & South Palace Interiors + 2nd Floor Decks
-      [0, 0.1, -20, 'm4a1', 3], [-6, 0.1, -20, 'magnum', 4], [6, 4.6, -20, 'p90', 3],
-      [0, 0.1, 20, 'ak47', 3],  [6, 0.1, 20, 'kriss', 3],    [-6, 4.6, 20, 'uzi', 4],
+      [0, 0.1, -20, 'm4a1', 3], [-6, 0.1, -20, 'shotgun', 4], [6, 4.6, -20, 'sniper', 3],
+      [0, 0.1, 20, 'ak47', 3],  [6, 0.1, 20, 'dual_kriss', 3], [-6, 4.6, 20, 'bazooka', 4],
       // Bifrost Observatory Interior & Roof
-      [0, 0.1, 135, 'm4a1', 3], [0, 4.6, 135, 'magnum', 4],
+      [0, 0.1, 135, 'sniper', 3], [0, 4.6, 135, 'bazooka', 4],
       // Mjölnir Forge North & South Foundries + Skybridge
-      [-115, 0.1, 16, 'ak47', 3], [-115, 0.1, 54, 'kriss', 3], [-115, 4.6, 35, 'magnum', 4],
+      [-115, 0.1, 16, 'shotgun', 3], [-115, 0.1, 54, 'dual_kriss', 3], [-115, 4.6, 35, 'bazooka', 4],
       // Yggdrasil Treehouse Deck & Shrines
-      [115, 4.7, 30, 'p90', 4], [115, 0.1, 6, 'm4a1', 3], [115, 0.1, 54, 'uzi', 2],
+      [115, 4.7, 30, 'sniper', 4], [115, 0.1, 6, 'm4a1', 3], [115, 0.1, 54, 'shotgun', 2],
       // Helheim Keep Interior & Roof
-      [-85, 0.1, -105, 'kriss', 3], [-85, 4.6, -105, 'ak47', 4],
+      [-85, 0.1, -105, 'dual_kriss', 3], [-85, 4.6, -105, 'sniper', 4],
       // Valkyrie Sky Docks Hangars & Flight Deck
-      [74, 0.1, -100, 'p90', 3], [106, 0.1, -100, 'm4a1', 3], [90, 4.6, -100, 'magnum', 4],
+      [74, 0.1, -100, 'shotgun', 3], [106, 0.1, -100, 'dual_kriss', 3], [90, 4.6, -100, 'bazooka', 4],
       // Mid-map Outposts
-      [-52, 0.1, 72, 'uzi', 2], [52, 0.1, 72, 'p90', 2],
-      [-52, 0.1, -48, 'kriss', 2], [52, 0.1, -48, 'ak47', 3]
+      [-52, 0.1, 72, 'shotgun', 2], [52, 0.1, 72, 'p90', 2],
+      [-52, 0.1, -48, 'dual_kriss', 2], [52, 0.1, -48, 'sniper', 3]
     ];
 
     const tierColors = { 2: 0x38bdf8, 3: 0xa855f7, 4: 0xfbbf24, 5: 0xf43f5e };

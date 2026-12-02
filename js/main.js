@@ -1435,7 +1435,7 @@ class GodWarsGame {
     this.scene.add(this.camera);
 
     this.isClassicMode = (this.gameMode === 'classic' && !isFiringRange);
-    this.classicScore = { blue: 0, red: 0, target: 60 };
+    this.classicScore = { blue: 0, red: 0, target: 40 };
     const csHud = document.getElementById('hud-classic-score');
     if (csHud) {
       csHud.classList.toggle('hidden', !this.isClassicMode);
@@ -1533,6 +1533,8 @@ class GodWarsGame {
         yggdrasil_arc: 2
       },
       activeSlot: 0,
+      unarmed: (!isFiringRange && !this.isClassicMode),
+      holstered: (!isFiringRange && !this.isClassicMode),
       weapons: this.selectedLoadout.map(wid => {
         const w = window.GODWARS_DATA.WEAPONS[wid];
         const magMult = window.GODWARS_DATA.ATTACHMENTS.mag.tiers[startAttLevel].capMult;
@@ -1582,6 +1584,34 @@ class GodWarsGame {
     diveTrail.visible = false;
     this.player.thirdPersonMesh.add(diveTrail);
     this.player.diveTrail = diveTrail;
+
+    // 3D Divine God-Wings + Radiant Halo Canopy (deploys below 68m like PUBG parachute in mythological God style!)
+    const divineWings = new THREE.Group();
+    const wingMat = new THREE.MeshBasicMaterial({ color: hData.hexColor, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const goldWingMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    for (const side of [-1, 1]) {
+      const wingArm = new THREE.Group();
+      wingArm.position.set(side * 0.35, 1.55, -0.25);
+      for (let f = 0; f < 6; f++) {
+        const len = 2.6 - f * 0.28;
+        const feather = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 0.05), f % 2 === 0 ? goldWingMat : wingMat);
+        feather.position.set(side * (len * 0.52), 0.35 - f * 0.22, -0.15 - f * 0.06);
+        feather.rotation.z = side * (0.42 - f * 0.14);
+        feather.rotation.y = side * -0.22;
+        wingArm.add(feather);
+      }
+      divineWings.add(wingArm);
+    }
+    const divineHalo = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.07, 8, 28), goldWingMat);
+    divineHalo.rotation.x = Math.PI / 2;
+    divineHalo.position.set(0, 2.75, 0);
+    divineWings.add(divineHalo);
+    divineWings.userData.halo = divineHalo;
+    divineWings.visible = false;
+    this.player.thirdPersonMesh.add(divineWings);
+    this.player.divineWings = divineWings;
+    this.player.chuteDeployed = false;
+
     this.player.thirdPersonMesh.visible = false;
     this.scene.add(this.player.thirdPersonMesh);
 
@@ -1624,21 +1654,22 @@ class GodWarsGame {
         this.bots.push(dummy);
       });
     } else if (this.isClassicMode) {
-      // CLASSIC 10 vs 10 TDM: 9 Allied Asgard Gods (South Base, teamId=0) vs 10 Enemy Helheim Gods (North Base, teamId=1)
-      for (let i = 0; i < 19; i++) {
-        const isAlly = i < 9;
+      // CLASSIC 5 vs 5 TDM: 4 Allied Asgard Gods (South Base, teamId=0) + Player vs 5 Enemy Helheim Gods (North Base, teamId=1)
+      const tdmWeapons = ['m4a1', 'shotgun', 'sniper', 'dual_kriss', 'ak47', 'bazooka', 'p90', 'kriss', 'magnum'];
+      for (let i = 0; i < 9; i++) {
+        const isAlly = i < 4;
         const teamId = isAlly ? 0 : 1;
-        const laneIdx = isAlly ? i : (i - 9);
+        const laneIdx = isAlly ? i : (i - 4);
         const bHero = heroKeys[i % heroKeys.length];
-        const bWep = weaponKeys[i % weaponKeys.length];
-        const bName = isAlly ? `ASGARD_${botNames[i] || ('GOD_' + (i + 1))}` : `HELHEIM_${botNames[i] || ('FOE_' + (i - 8))}`;
+        const bWep = tdmWeapons[i % tdmWeapons.length];
+        const bName = isAlly ? `ASGARD_${botNames[i] || ('GOD_' + (i + 1))}` : `HELHEIM_${botNames[i] || ('FOE_' + (i - 3))}`;
         const bot = new window.AIContender(i, bName, bHero, bWep, this, false, teamId, isAlly);
         bot.inDropship = false;
         bot.skydiving = false;
-        const sx = -32 + (laneIdx % 10) * 7.2 + (Math.random() - 0.5) * 2.5;
-        const sz = isAlly ? (25 + Math.random() * 4) : (-25 - Math.random() * 4);
+        const sx = -24 + laneIdx * 12 + (Math.random() - 0.5) * 2.0;
+        const sz = isAlly ? (25 + Math.random() * 3.5) : (-25 - Math.random() * 3.5);
         bot.position.set(sx, 0, sz);
-        bot.dropTarget.set((Math.random() - 0.5) * 44, 0, (Math.random() - 0.5) * 26);
+        bot.dropTarget.set((Math.random() - 0.5) * 40, 0, (Math.random() - 0.5) * 24);
         bot.mesh.position.copy(bot.position);
         bot.mesh.visible = true;
         this.bots.push(bot);
@@ -1892,9 +1923,11 @@ class GodWarsGame {
       } else if (code === 'KeyR') {
         this.startReload();
       } else if (code === 'Digit1') {
+        if (this.player.unarmed) { this.showBanner('MELEE ONLY • LOOT A WEAPON ON THE MAP FIRST!', '#fbbf24'); return; }
         this.player.holstered = false;
         this.selectWeaponSlot(0);
       } else if (code === 'Digit2') {
+        if (this.player.unarmed) { this.showBanner('MELEE ONLY • LOOT A WEAPON ON THE MAP FIRST!', '#fbbf24'); return; }
         this.player.holstered = false;
         this.selectWeaponSlot(1);
       } else if (code === 'Digit3') {
@@ -3135,6 +3168,7 @@ class GodWarsGame {
           this.selectedGrenadeId = btn.dataset.bomb;
           window.SFX.playReload();
         } else if (btn.dataset.slot) {
+          if (this.player.unarmed) { this.showBanner('MELEE ONLY • LOOT A WEAPON ON THE MAP FIRST!', '#fbbf24'); return; }
           this.player.holstered = false;
           this.selectWeaponSlot(parseInt(btn.dataset.slot, 10));
         }
@@ -3238,6 +3272,10 @@ class GodWarsGame {
 
   toggleHolsterWeapon() {
     if (!this.player || !this.player.alive) return;
+    if (this.player.unarmed) {
+      this.showBanner('MELEE ONLY • LOOT A WEAPON ON THE MAP FIRST!', '#fbbf24');
+      return;
+    }
     this.player.holstered = !this.player.holstered;
     if (this.player.holstered) {
       this.player.isADS = false;
@@ -3348,6 +3386,11 @@ class GodWarsGame {
 
   selectWeaponSlot(slotIdx) {
     if (!this.player) return;
+    if (this.player.unarmed) {
+      this.player.holstered = true;
+      this.showBanner('MELEE ONLY • LOOT A WEAPON ON THE MAP FIRST!', '#fbbf24');
+      return;
+    }
     // BATCH 7: Tapping already-active weapon card on HP toggles Fire Mode (AUTO / BURST / SINGLE)!
     if (this.player.activeSlot === slotIdx) {
       this.toggleFireMode();
@@ -3707,6 +3750,8 @@ class GodWarsGame {
         newWep.mag = newWep.maxMag;
         p.weapons[p.activeSlot] = newWep;
       }
+      p.unarmed = false;
+      p.holstered = false;
       this.equipViewmodelWeapon();
       window.SFX.playReload();
       label = `${item.mythic ? '★ ' : ''}${wData.baseName} +LV${item.attTier}`;
@@ -4294,16 +4339,24 @@ class GodWarsGame {
         p.position.y -= 1.65;
       }
     } else if (p.skydiving) {
-      // 2. Apex Legends-Style 3rd-Person Skydive Gliding Mode (12-16s controllable descent, per-hero pose & plasma trail!)
+      // 2. Apex Legends-Style 3rd-Person Skydive + Mythological Divine Wings Parachute Slowdown (< 68m!)
       p._skydiveLaunchT = (p._skydiveLaunchT || 0) + dt;
       const lookDir = new THREE.Vector3(-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch)).normalize();
-      const diveFactor = Math.max(0, -lookDir.y); // 0 = level glide, 1 = steep vertical dive
+      const diveFactor = Math.max(0, -lookDir.y);
       const groundY = this.world.getGroundHeight(p.position.x, p.position.z, p.position.y);
       const altAboveGround = Math.max(0, p.position.y - groundY);
-      const flareK = altAboveGround < 22 ? (1 - altAboveGround / 22) : 0; // smooth Apex landing flare
 
-      const horizSpeed = (24 + diveFactor * 20) * (1 - flareK * 0.45);
-      const fallSpeed = (10.5 + diveFactor * 16.5) * (1 - flareK * 0.42);
+      // Auto-deploy Divine God Wings at 68m altitude (or manual Space below 115m) for PUBG-style slow controlled landing!
+      if (!p.chuteDeployed && (altAboveGround <= 68 || (altAboveGround <= 115 && this.keys['Space']))) {
+        p.chuteDeployed = true;
+        if (p.divineWings) p.divineWings.visible = true;
+        if (window.SFX && window.SFX.playJumpPad) window.SFX.playJumpPad();
+        this.showBanner('DIVINE WINGS DEPLOYED • GLIDE TO YOUR LANDING ZONE', '#fde047');
+      }
+
+      const flareK = p.chuteDeployed ? 0.92 : (altAboveGround < 22 ? (1 - altAboveGround / 22) : 0);
+      const horizSpeed = p.chuteDeployed ? (13.5 + diveFactor * 4.5) : ((24 + diveFactor * 20) * (1 - flareK * 0.45));
+      const fallSpeed = p.chuteDeployed ? (6.2 + diveFactor * 2.2) : ((10.5 + diveFactor * 16.5) * (1 - flareK * 0.42));
       p.position.x += lookDir.x * horizSpeed * dt;
       p.position.z += lookDir.z * horizSpeed * dt;
       p.position.y -= fallSpeed * dt;
@@ -4312,18 +4365,24 @@ class GodWarsGame {
       if (p.thirdPersonMesh) {
         p.thirdPersonMesh.visible = true;
         p.thirdPersonMesh.position.copy(p.position);
-        const targetPitch = (0.82 + diveFactor * 0.42) * (1 - flareK * 0.72);
-        const bankRoll = (moveRight || 0) * -0.45;
-        if (p.skydiveEmoteTimer > 0) {
+        const targetPitch = p.chuteDeployed ? 0.14 : ((0.82 + diveFactor * 0.42) * (1 - flareK * 0.72));
+        const bankRoll = (moveRight || 0) * (p.chuteDeployed ? -0.22 : -0.45);
+        if (p.skydiveEmoteTimer > 0 && !p.chuteDeployed) {
           p.skydiveEmoteTimer -= dt;
           p.thirdPersonMesh.rotation.set(targetPitch + p.skydiveEmoteTimer * 5.2, p.yaw + Math.PI + p.skydiveEmoteTimer * 7.5, p.skydiveEmoteTimer * 4.0);
         } else {
           p.thirdPersonMesh.rotation.set(targetPitch, p.yaw + Math.PI, bankRoll);
         }
         if (p.diveTrail) {
-          p.diveTrail.visible = flareK < 0.75;
+          p.diveTrail.visible = !p.chuteDeployed && flareK < 0.75;
           const pulse = 0.85 + Math.sin(this.matchTime * 24) * 0.22;
           p.diveTrail.scale.set(1, (0.75 + diveFactor * 0.65) * pulse, 1);
+        }
+        if (p.divineWings && p.chuteDeployed) {
+          p.divineWings.visible = true;
+          const flap = 1.0 + Math.sin(this.matchTime * 5.2) * 0.08;
+          p.divineWings.scale.set(flap, 1, 1);
+          if (p.divineWings.userData.halo) p.divineWings.userData.halo.rotation.z += dt * 1.8;
         }
         if (window.HeroAnim) {
           window.HeroAnim.drive(p.thirdPersonMesh, { heroId: p.heroId, skydive: true, skyBank: moveRight || 0, grounded: false, noGun: true, reload: -1, melee: -1 }, dt);
@@ -4336,20 +4395,21 @@ class GodWarsGame {
         skyHud.classList.remove('hidden');
         const altEl = document.getElementById('sky-alt-val');
         const spdEl = document.getElementById('sky-spd-val');
-        if (altEl) altEl.textContent = `${Math.max(0, Math.round(altAboveGround))}m`;
+        if (altEl) altEl.textContent = `${Math.max(0, Math.round(altAboveGround))}m${p.chuteDeployed ? ' 🪽' : ''}`;
         if (spdEl) spdEl.textContent = `${Math.round(airSpeed * 4.2)} km/h`;
       }
 
       if (p.position.y <= groundY) {
         p.position.y = groundY;
         p.skydiving = false;
+        p.chuteDeployed = false;
         p.onGround = true;
         p.velocity.set(0, 0, 0);
         if (p.diveTrail) p.diveTrail.visible = false;
+        if (p.divineWings) p.divineWings.visible = false;
         if (p.thirdPersonMesh) p.thirdPersonMesh.visible = false;
         if (skyHud) skyHud.classList.add('hidden');
         if (window.SFX && window.SFX.playLand) window.SFX.playLand('stone', 0.85);
-        if (window.SFX && window.SFX.playVoice) window.SFX.playVoice('land', { hero: p.heroId });
       }
     } else if (p.finisherTimer <= 0) {
       if (p.thirdPersonMesh) p.thirdPersonMesh.visible = false;
@@ -4607,11 +4667,18 @@ class GodWarsGame {
     }
 
     let wantsToFire = (this.mouseDown || this.touchFiring) && !p.knocked && !p.skydiving && p.finisherTimer <= 0;
+    if (wantsToFire && p.unarmed) {
+      // Survival Hot-Drop: Melee-only until player loots a firearm from the map!
+      p.holstered = true;
+      p.isADS = false;
+      this.triggerQuickMelee();
+      wantsToFire = false;
+    }
     if (wantsToFire && p.healTimer > 0) this.cancelHealing(); // shooting interrupts the heal
     if (wantsToFire && p.holstered) {
       p.holstered = false;
     }
-    if (!wantsToFire && this.mobileAutoFire && !p.knocked && !p.skydiving && this.isCrosshairOnEnemy()) {
+    if (!wantsToFire && !p.unarmed && this.mobileAutoFire && !p.knocked && !p.skydiving && this.isCrosshairOnEnemy()) {
       wantsToFire = true;
     }
 
@@ -5668,9 +5735,9 @@ class GodWarsGame {
 
     if (modal && title && subtitle && stats) {
       modal.classList.remove('hidden');
-      const totalContenders = this.isClassicMode ? 20 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32);
+      const totalContenders = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32);
       if (isChampion) {
-        title.textContent = this.isClassicMode ? 'ASGARD VICTORY (10v10)' : 'CHAMPION OF ASGARD';
+        title.textContent = this.isClassicMode ? 'ASGARD VICTORY (5v5)' : 'CHAMPION OF ASGARD';
         title.style.color = '#fbbf24';
         subtitle.textContent = this.isClassicMode
           ? `FINAL SCORE: ASGARD ${this.classicScore.blue} — ${this.classicScore.red} HELHEIM`
@@ -5685,7 +5752,7 @@ class GodWarsGame {
         }, 2300);
         if (specBtn) specBtn.classList.add('hidden');
       } else {
-        title.textContent = this.isClassicMode ? 'HELHEIM WINS (10v10)' : 'SQUAD ELIMINATED';
+        title.textContent = this.isClassicMode ? 'HELHEIM WINS (5v5)' : 'SQUAD ELIMINATED';
         title.style.color = '#f43f5e';
         subtitle.textContent = this.isClassicMode
           ? `FINAL SCORE: ASGARD ${this.classicScore.blue} — ${this.classicScore.red} HELHEIM`
