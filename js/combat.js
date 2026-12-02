@@ -1521,6 +1521,53 @@ class CombatManager {
       window.SFX.announce('First blood.');
     }
     this.game.addKillFeed(killerName, victim.name, weaponName);
+
+    // CLASSIC 10v10 TDM: Increment Team Score + Fast 3s Auto-Respawn!
+    if (this.game.isClassicMode && this.game.classicScore) {
+      if (victim.teamId === 1) this.game.classicScore.blue++;
+      else this.game.classicScore.red++;
+      const bEl = document.getElementById('cs-blue-val');
+      const rEl = document.getElementById('cs-red-val');
+      if (bEl) bEl.textContent = String(this.game.classicScore.blue);
+      if (rEl) rEl.textContent = String(this.game.classicScore.red);
+
+      if (this.game.classicScore.blue >= this.game.classicScore.target) {
+        this.game.endMatch(true, 1);
+        return;
+      }
+      if (this.game.classicScore.red >= this.game.classicScore.target) {
+        this.game.endMatch(false, 2);
+        return;
+      }
+
+      // Auto-respawn victim after 3 seconds at their Team Base
+      const g = this.game;
+      if (victim.isPlayer) {
+        g.showBanner('RESPAWNING IN 3 SECONDS…', '#38bdf8');
+      }
+      setTimeout(() => {
+        if (!g.matchActive || !g.isClassicMode) return;
+        victim.alive = true;
+        victim.knocked = false;
+        victim.hp = victim.maxHp || 100;
+        victim.shield = victim.maxShield || 75;
+        const sx = (Math.random() - 0.5) * 56;
+        const sz = victim.teamId === 0 ? (25 + Math.random() * 4) : (-25 - Math.random() * 4);
+        victim.position.set(sx, victim.isPlayer ? 1.5 : 0, sz);
+        if (victim.isPlayer) {
+          victim.yaw = 0;
+          victim.pitch = 0;
+          if (victim.weapons) victim.weapons.forEach(w => { w.ammo = w.data.magSize; w.reserve = w.data.reserveAmmo; w.reloading = false; });
+          g.showBanner('BACK IN ACTION!', '#10b981');
+        } else if (victim.mesh) {
+          victim.mesh.position.copy(victim.position);
+          victim.mesh.visible = true;
+          if (window.HeroAnim) window.HeroAnim.resetDeath(victim.mesh);
+        }
+      }, 3000);
+      return;
+    }
+
     this.game.checkMatchState();
   }
 

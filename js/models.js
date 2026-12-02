@@ -24,8 +24,9 @@ window.ModelFactory = {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
     this._glbLoading[assetName] = [];
+    const ver = window.GW_ASSET_VER || '20261202a';
     this._loader.load(
-      `assets/models/${assetName}.glb?v=20261125a`,
+      `assets/models/${assetName}.glb?v=${ver}`,
       (gltf) => {
         this._glbCache[assetName] = { scene: gltf.scene, animations: gltf.animations || [] };
         const callbacks = this._glbLoading[assetName] || [];

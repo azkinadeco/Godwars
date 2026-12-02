@@ -10,7 +10,7 @@
 
 window.GODWARS_DATA = {
   MATCH_CONFIG: {
-    totalPlayers: 16,
+    totalPlayers: 32,
     islandRadius: 240,
     dropshipHeight: 215,
     dropshipSpeed: 28,
@@ -582,7 +582,11 @@ window.GODWARS_DATA = {
     'ODIN_Allfather', 'FREYJA_Valkyr', 'BALDUR_Light', 'HEIMDALL_Watch',
     'ARES_WarGod', 'ATHENA_Aegis', 'APOLLO_Sun', 'ARTEMIS_Hunt',
     'FENRIR_Alpha', 'TYR_Justice', 'HERMES_Swift', 'NEMESIS_Veng',
-    'ANUBIS_Soul', 'SURTR_Flame', 'SKADI_Frost'
+    'ANUBIS_Soul', 'SURTR_Flame', 'SKADI_Frost',
+    'POSEIDON_Tide', 'KRATOS_Wrath', 'VALI_Arrow', 'VIDAR_Silent',
+    'FRIGG_Seer', 'BRAGI_Skald', 'IDUNN_Gold', 'NJORD_Gale',
+    'CHRONOS_Time', 'NYX_Shadow', 'HELIOS_Flare', 'PERSEUS_Blade',
+    'ACHILLES_Apex', 'SIGURD_Slayer', 'BRYNHILD_Sky', 'JORMUNGANDR_X'
   ],
 
   // BATCH 1: Apex 4-Way Tactical Ping Types & Squadmate Replies

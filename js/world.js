@@ -58,9 +58,15 @@ class AsgardWorld {
     ];
   }
 
-  build() {
+  build(mode = 'survival') {
+    this.mode = mode;
+    this.isClassicArena = (mode === 'classic');
     this.initMaterials();
     this.buildLightingAndSky();
+    if (this.isClassicArena) {
+      this.buildClassicArena();
+      return;
+    }
     this.buildBiomesRoadsAndRivers();
     this.buildAsgardHillsAndRidges();
     this.buildValhallaCitadel();
@@ -80,6 +86,104 @@ class AsgardWorld {
     this.buildGroundLootAndReplicators();
     this.buildCargoBots();
     this.buildStormRing();
+  }
+
+  // =========================================================================
+  // CLASSIC 10v10 TDM ARENA (Tight, High-Intensity PB / CF / COD 3-Lane Map!)
+  // =========================================================================
+  buildClassicArena() {
+    this.islandRadius = 58;
+    const M = this.mats;
+
+    // Load Full-Blender AAA Classic 10v10 Arena GLB (beveled panels, gantry trusses, sculpted containers, team lighting)
+    // Exact AABB colliders below match the Blender geometry to the centimeter; fallback meshes hide automatically once GLB mounts!
+    const classicFallbackMeshes = [];
+    const addClassicBoxCollider = (x, y, z, w, h, d, isClimbable = true) => {
+      this.colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, minY: y, maxY: y + h, isClimbable });
+      if (isClimbable && h < 3.5) {
+        this.walkableSurfaces.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, y: y + h, thickness: h, kind: 'metal' });
+      }
+    };
+
+    const arenaGroup = new THREE.Group();
+    this.scene.add(arenaGroup);
+
+    // Flat tactical fallback floor (hidden once map_classic_arena.glb loads)
+    const floor = new THREE.Mesh(
+      this._worldUV(new THREE.BoxGeometry(108, 0.6, 80), 108, 0.6, 80, 0, 0, 8),
+      M.marbleFloor
+    );
+    floor.position.set(0, -0.3, 0);
+    floor.receiveShadow = true;
+    arenaGroup.add(floor);
+    classicFallbackMeshes.push(floor);
+    this.walkableSurfaces.push({ minX: -54, maxX: 54, minZ: -40, maxZ: 40, y: 0, thickness: 0.6, kind: 'stone' });
+
+    // Enclosed perimeter fortress colliders (matching Blender blast walls x = +/-48, z = +/-34)
+    addClassicBoxCollider(0, 0, -34, 96, 9.0, 1.4, false);
+    addClassicBoxCollider(0, 0, 34, 96, 9.0, 1.4, false);
+    addClassicBoxCollider(-48, 0, 0, 1.4, 9.0, 68, false);
+    addClassicBoxCollider(48, 0, 0, 1.4, 9.0, 68, false);
+
+    // Spawn Cover Bunker colliders (South Blue & North Red)
+    [-16, 0, 16].forEach((bx) => {
+      addClassicBoxCollider(bx, 0, 21, 7.5, 2.5, 1.0, true);
+      addClassicBoxCollider(bx, 0, -21, 7.5, 2.5, 1.0, true);
+    });
+
+    // CENTER LANE: Raised Valhalla Control Platform colliders + Dual Walkable Ramps
+    this.walkableSurfaces.push({ minX: -8, maxX: 8, minZ: -6, maxZ: 6, y: 2.2, thickness: 2.2, kind: 'stone' });
+    this.colliders.push({ minX: -8, maxX: 8, minZ: -6, maxZ: 6, minY: 0, maxY: 2.2, isClimbable: true });
+    this.addStairRamp(0, 8.2, 7.5, 4.4, 0, 2.2, 'N', M.stone, true);
+    this.addStairRamp(0, -8.2, 7.5, 4.4, 0, 2.2, 'S', M.stone, true);
+    addClassicBoxCollider(-5.8, 2.2, 0, 1.0, 1.3, 6.5, true);
+    addClassicBoxCollider(5.8, 2.2, 0, 1.0, 1.3, 6.5, true);
+    addClassicBoxCollider(0, 2.2, 0, 2.4, 1.7, 2.4, true);
+
+    // WEST & EAST 2-Story Flank Buildings (with Blender bldg_forge_foundry & bldg_skydocks_hangar!)
+    this.buildApexCompoundBuilding(-28, 0, 16, 14, M.darkSteel, M.gold, 2);
+    this.buildApexCompoundBuilding(28, 0, 16, 14, M.marbleWall, M.brightGold, 2);
+
+    // Shipping Container & Jersey Barrier colliders (exact match to Blender map_classic_arena.glb)
+    [
+      [-13, 12, 3.2, 1.65, 2.2], [13, 12, 3.2, 1.65, 2.2],
+      [-13, -12, 3.2, 1.65, 2.2], [13, -12, 3.2, 1.65, 2.2],
+      [-38, 13, 4.2, 2.25, 2.6], [38, 13, 4.2, 2.25, 2.6],
+      [-38, -13, 4.2, 2.25, 2.6], [38, -13, 4.2, 2.25, 2.6],
+      [-7, 15, 2.4, 1.2, 1.0], [7, 15, 2.4, 1.2, 1.0],
+      [-7, -15, 2.4, 1.2, 1.0], [7, -15, 2.4, 1.2, 1.0],
+    ].forEach(([x, z, w, h, d]) => addClassicBoxCollider(x, 0, z, w, h, d, true));
+
+    if (window.ModelFactory && window.ModelFactory.attachBlenderGLB) {
+      window.ModelFactory.attachBlenderGLB('map_classic_arena', arenaGroup, (glb) => {
+        glb.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+      }, classicFallbackMeshes);
+    }
+
+    // 2 Tactical Jump Pads flanking Center for vertical Apex plays
+    [[-14, 0], [14, 0]].forEach(([jx, jz]) => {
+      const group = new THREE.Group();
+      group.position.set(jx, 0, jz);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.35, 12), M.darkSteel);
+      base.position.y = 0.18;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.12, 8, 20), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.4;
+      group.add(base, ring);
+      if (window.ModelFactory && window.ModelFactory.attachBlenderGLB) {
+        window.ModelFactory.attachBlenderGLB('prop_jumppad', group, null, [base]);
+      }
+      this.scene.add(group);
+      this.jumpPads.push({ x: jx, z: jz, y: 0, ring, mesh: group });
+    });
+
+    // Open all doors in Classic 10v10 for instant flow
+    this.doors.forEach((d) => {
+      d.open = true;
+      d.collider.active = false;
+      if (d.axis === 'X') d.mesh.position.x = d.closedX + d.width * 0.88;
+      else d.mesh.position.z = d.closedZ + d.width * 0.88;
+    });
   }
 
   initMaterials() {
@@ -465,7 +569,7 @@ class AsgardWorld {
   buildApexCompoundBuilding(cx, cz, width, depth, wallMat, trimMat, stories = 2) {
     const floorCount = typeof stories === 'boolean' ? (stories ? 2 : 1) : stories;
     const M = this.mats;
-    const fh = 4.6, wallT = 0.5, doorW = 3.6;
+    const fh = 4.6, wallT = 0.68, doorW = 3.8;
     const SILL = 1.05, HEAD = 2.75, WIN = 2.0;
     const x0 = cx - width / 2, x1 = cx + width / 2, z0 = cz - depth / 2, z1 = cz + depth / 2;
     const stairW = 3.0, stairL = Math.min(depth - 3.2, Math.max(7.5, depth * 0.72));
@@ -901,12 +1005,12 @@ class AsgardWorld {
     sunLight.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
     sunLight.shadow.normalBias = 0.04;
     const sc = sunLight.shadow.camera;
-    sc.left = -46;
-    sc.right = 46;
-    sc.top = 46;
-    sc.bottom = -46;
+    sc.left = -72;
+    sc.right = 72;
+    sc.top = 72;
+    sc.bottom = -72;
     sc.near = 10;
-    sc.far = 210;
+    sc.far = 260;
     sunLight.shadow.bias = -0.0005;
     this.scene.add(sunLight);
     this.scene.add(sunLight.target);
@@ -933,6 +1037,7 @@ class AsgardWorld {
 
   // P0-2 FIXED: Real Sculpted 3D FBM Rolling Terrain Height Function (Euphoria-Style FLATS at POIs & Roads!)
   terrainHeightAt(x, z) {
+    if (this.isClassicArena) return 0;
     const rDist = Math.hypot(x, z);
     if (rDist > this.islandRadius - 6) return 0;
 
@@ -2044,6 +2149,30 @@ class AsgardWorld {
       this.poiLight.intensity += (best.intensity - this.poiLight.intensity) * lk;
     }
 
+    // Apex-style auto-sliding doors on approach (player or any living bot within 2.8m) so nobody gets blocked entering buildings!
+    if (this.doors && this.doors.length > 0 && window.GAME) {
+      const p = window.GAME.player;
+      const bots = window.GAME.bots || [];
+      for (let i = 0; i < this.doors.length; i++) {
+        const d = this.doors[i];
+        if (d.open || d.broken) continue;
+        let near = false;
+        if (p && p.alive && !p.inDropship && !p.skydiving && Math.abs(p.position.y - d.y) < 2.2) {
+          const dx = p.position.x - d.x, dz = p.position.z - d.z;
+          if (dx * dx + dz * dz < 8.0) near = true;
+        }
+        if (!near) {
+          for (let j = 0; j < bots.length; j++) {
+            const b = bots[j];
+            if (!b.alive || b.inDropship || b.skydiving || Math.abs(b.position.y - d.y) >= 2.2) continue;
+            const dx = b.position.x - d.x, dz = b.position.z - d.z;
+            if (dx * dx + dz * dz < 6.8) { near = true; break; }
+          }
+        }
+        if (near) this.toggleDoor(d, false);
+      }
+    }
+
     this.jumpPads.forEach(p => {
       p.ring.position.y = 0.4 + Math.sin(time * 4) * 0.12;
     });
@@ -2753,28 +2882,37 @@ class AsgardWorld {
       }
     };
 
-    if (sg && sg.cells) {
-      const sid = ++sg.sid;
-      const gx0 = Math.max(0, Math.min(sg.nx - 1, Math.floor((nx - radius - sg.x0) / sg.CS)));
-      const gx1 = Math.max(0, Math.min(sg.nx - 1, Math.floor((nx + radius - sg.x0) / sg.CS)));
-      const gz0 = Math.max(0, Math.min(sg.nz - 1, Math.floor((nz - radius - sg.z0) / sg.CS)));
-      const gz1 = Math.max(0, Math.min(sg.nz - 1, Math.floor((nz + radius - sg.z0) / sg.CS)));
-      for (let gz = gz0; gz <= gz1; gz++) {
-        const row = gz * sg.nx;
-        for (let gx = gx0; gx <= gx1; gx++) {
-          const cell = sg.cells[row + gx];
-          if (!cell) continue;
-          for (let i = 0; i < cell.length; i++) {
-            const idx = cell[i];
-            if (sg.stamp[idx] === sid) continue;
-            sg.stamp[idx] = sid;
-            const c = sg.list[idx];
-            if (!c.fromGLB || c.minY <= y + 2.2) testCollider(c);
+    // 2-pass spatial-grid collision resolution eliminates corner tunneling / wall-clipping at high sprint/slide speeds!
+    for (let pass = 0; pass < 2; pass++) {
+      if (sg && sg.cells) {
+        const sid = ++sg.sid;
+        const gx0 = Math.max(0, Math.min(sg.nx - 1, Math.floor((nx - radius - sg.x0) / sg.CS)));
+        const gx1 = Math.max(0, Math.min(sg.nx - 1, Math.floor((nx + radius - sg.x0) / sg.CS)));
+        const gz0 = Math.max(0, Math.min(sg.nz - 1, Math.floor((nz - radius - sg.z0) / sg.CS)));
+        const gz1 = Math.max(0, Math.min(sg.nz - 1, Math.floor((nz + radius - sg.z0) / sg.CS)));
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const row = gz * sg.nx;
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const cell = sg.cells[row + gx];
+            if (!cell) continue;
+            for (let i = 0; i < cell.length; i++) {
+              const idx = cell[i];
+              if (sg.stamp[idx] === sid) continue;
+              sg.stamp[idx] = sid;
+              const c = sg.list[idx];
+              if (!c.fromGLB || c.minY <= y + 2.2) testCollider(c);
+            }
           }
         }
+      } else {
+        for (const c of this.colliders) testCollider(c);
       }
-    } else {
-      for (const c of this.colliders) testCollider(c);
+    }
+
+    if (this.isClassicArena) {
+      nx = Math.max(-46.8, Math.min(46.8, nx));
+      nz = Math.max(-32.8, Math.min(32.8, nz));
+      return { x: nx, z: nz };
     }
 
     const distFromCenter = Math.hypot(nx, nz);

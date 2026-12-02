@@ -487,53 +487,39 @@
       lerpB(3, -0.45 - st.aimPitch * 0.2, 0, 0, k);
       lerpB(4, -0.45 - st.aimPitch * 0.3, 0, 0, k);
     }
-    // skydive: unique per-hero signature aerial descent pose!
+    // skydive: Apex Legends-style dynamic, wind-buffeted aerial descent (spine arch, head up, expressive legs + banking)
     if (W.sky > 0.001) {
-      const k = W.sky, fl = Math.sin(t * 9) * 0.05, hid = s.heroId || 'thor';
-      HIPS.y = lerp(HIPS.y, 0, k);
-      lerpB(0, 0, 0, 0, k);
+      const k = W.sky, hid = s.heroId || 'thor';
+      const w1 = Math.sin(t * 7.5), w2 = Math.cos(t * 5.2), w3 = Math.sin(t * 11.0);
+      const bank = clamp(s.skyBank || 0, -1, 1);
+      HIPS.y = lerp(HIPS.y, 0.04 + w2 * 0.03, k);
+      // Slight heroic back-arch + banking roll into turns
+      lerpB(0, -0.08 + w2 * 0.03, bank * 0.14, bank * 0.22, k);
+      lerpB(1, -0.22 + w1 * 0.03, bank * 0.1, bank * 0.08, k);
+      lerpB(2, -0.24 - w2 * 0.03, bank * 0.08, 0, k);
+      // Head lifted looking forward toward drop zone
+      lerpB(3, -0.62, -bank * 0.2, 0, k);
+      lerpB(4, -0.45, -bank * 0.25, 0, k);
       if (hid === 'thor') {
-        // Superman fist-forward thunder dive
-        lerpB(11, 0.15, 0, -0.1, k); lerpB(12, 0.25 + fl, 0, 0, k); lerpB(13, 0.5, 0, 0, k);
-        lerpB(14, 0.22, 0, 0.1, k);  lerpB(15, 0.45 - fl, 0, 0, k); lerpB(16, 0.5, 0, 0, k);
-        lerpB(1, -0.12, 0.08, 0, k); lerpB(2, -0.1, 0.12, 0, k); lerpB(3, -0.55, 0, 0, k); lerpB(4, -0.45, 0, 0, k);
-        lerpB(8, -2.55, 0.05, 0.12, k); lerpB(9, -0.15, 0, 0, k); // Right fist punched straight ahead
-        lerpB(5, 0.55, -0.15, -0.35, k); lerpB(6, -0.4, 0, 0, k); // Left arm swept back
+        // Superman power-dive: one leg tucked slightly, trailing leg extended
+        lerpB(11, 0.12 + w1 * 0.05, 0, -0.10, k); lerpB(12, 0.22 + w3 * 0.06, 0, 0, k); lerpB(13, 0.55, 0, 0, k);
+        lerpB(14, 0.34 - w1 * 0.05, 0, 0.12, k);  lerpB(15, 0.85 - w3 * 0.06, 0, 0, k); lerpB(16, 0.45, 0, 0, k);
       } else if (hid === 'loki') {
-        // Sly trickster swept-cloak glide with confident lean
-        lerpB(11, 0.1, 0.12, -0.18, k); lerpB(12, 0.75 + fl, 0, 0, k); lerpB(13, 0.35, 0, 0, k);
-        lerpB(14, 0.35, -0.1, 0.15, k); lerpB(15, 1.05 - fl, 0, 0, k); lerpB(16, 0.35, 0, 0, k);
-        lerpB(1, -0.15, 0.15, 0.08, k); lerpB(2, -0.15, 0.18, 0.06, k); lerpB(3, -0.42, -0.15, 0, k); lerpB(4, -0.3, -0.12, 0, k);
-        lerpB(5, 0.45, 0.3, -0.75, k); lerpB(6, -0.95, 0, 0, k);
-        lerpB(8, 0.45, -0.3, 0.75, k); lerpB(9, -0.95, 0, 0, k);
+        // Confident trickster cross-stride glide
+        lerpB(11, 0.06 + w1 * 0.07, 0.14, -0.16, k); lerpB(12, 0.72 + w2 * 0.08, 0, 0, k); lerpB(13, 0.42, 0, 0, k);
+        lerpB(14, 0.32 - w1 * 0.07, -0.12, 0.14, k); lerpB(15, 1.12 - w2 * 0.08, 0, 0, k); lerpB(16, 0.45, 0, 0, k);
       } else if (hid === 'hades') {
-        // Underworld sovereign arms-wide menacing wraith descent
-        lerpB(11, 0.12, 0, -0.22, k); lerpB(12, 0.35 + fl, 0, 0, k); lerpB(13, 0.45, 0, 0, k);
-        lerpB(14, 0.12, 0, 0.22, k);  lerpB(15, 0.35 - fl, 0, 0, k); lerpB(16, 0.45, 0, 0, k);
-        lerpB(1, -0.25, 0, 0, k); lerpB(2, -0.22, 0, 0, k); lerpB(3, -0.5, 0, 0, k); lerpB(4, -0.35, 0, 0, k);
-        lerpB(5, -0.2, 0, -1.25, k); lerpB(6, -0.25, 0, 0, k);
-        lerpB(8, -0.2, 0, 1.25, k);  lerpB(9, -0.25, 0, 0, k);
-      } else if (hid === 'zeus') {
-        // Imperial Sky-King hawk dive
-        lerpB(11, 0.18, 0, -0.14, k); lerpB(12, 0.55 + fl, 0, 0, k); lerpB(13, 0.4, 0, 0, k);
-        lerpB(14, 0.18, 0, 0.14, k);  lerpB(15, 0.55 - fl, 0, 0, k); lerpB(16, 0.4, 0, 0, k);
-        lerpB(1, -0.22, 0, 0, k); lerpB(2, -0.18, 0, 0, k); lerpB(3, -0.48, 0, 0, k); lerpB(4, -0.38, 0, 0, k);
-        lerpB(5, 0.25, 0, -0.95, k); lerpB(6, -0.35, 0, 0, k);
-        lerpB(8, 0.25, 0, 0.95, k);  lerpB(9, -0.35, 0, 0, k);
+        // Sovereign wraith spread descent
+        lerpB(11, 0.16 + w2 * 0.05, 0, -0.22, k); lerpB(12, 0.32 + w1 * 0.06, 0, 0, k); lerpB(13, 0.5, 0, 0, k);
+        lerpB(14, 0.16 - w2 * 0.05, 0, 0.22, k);  lerpB(15, 0.32 - w1 * 0.06, 0, 0, k); lerpB(16, 0.5, 0, 0, k);
       } else if (hid === 'hela') {
-        // Predator swept-blade dive
-        lerpB(11, 0.18, 0, -0.18, k); lerpB(12, 0.48 + fl, 0, 0, k); lerpB(13, 0.5, 0, 0, k);
-        lerpB(14, 0.28, 0, 0.18, k);  lerpB(15, 0.62 - fl, 0, 0, k); lerpB(16, 0.5, 0, 0, k);
-        lerpB(1, -0.15, 0, 0, k); lerpB(2, -0.14, 0, 0, k); lerpB(3, -0.52, 0, 0, k); lerpB(4, -0.4, 0, 0, k);
-        lerpB(5, 0.85, 0.1, -0.48, k); lerpB(6, -0.2, 0, 0, k);
-        lerpB(8, 0.85, -0.1, 0.48, k); lerpB(9, -0.2, 0, 0, k);
+        // Aerodynamic predator falcon dive (legs sleek & staggered)
+        lerpB(11, 0.18 + w1 * 0.04, 0, -0.09, k); lerpB(12, 0.42 + w3 * 0.05, 0, 0, k); lerpB(13, 0.58, 0, 0, k);
+        lerpB(14, 0.28 - w1 * 0.04, 0, 0.09, k);  lerpB(15, 0.62 - w3 * 0.05, 0, 0, k); lerpB(16, 0.58, 0, 0, k);
       } else {
-        // Valkyrie aerial ace VTOL jetpack dive
-        lerpB(11, 0.22, 0, -0.2, k); lerpB(12, 0.72 + fl, 0, 0, k); lerpB(13, 0.45, 0, 0, k);
-        lerpB(14, 0.22, 0, 0.2, k);  lerpB(15, 0.72 - fl, 0, 0, k); lerpB(16, 0.45, 0, 0, k);
-        lerpB(1, -0.2, 0, 0, k); lerpB(2, -0.18, 0, 0, k); lerpB(3, -0.55, 0, 0, k); lerpB(4, -0.38, 0, 0, k);
-        lerpB(5, 0.65, 0, -0.85, k); lerpB(6, -0.28, 0, 0, k);
-        lerpB(8, 0.65, 0, 0.85, k);  lerpB(9, -0.28, 0, 0, k);
+        // Zeus & Valkyrie: Apex athletic knee-bent aerodynamic dive with lively wind-flutter
+        lerpB(11, 0.20 + w1 * 0.06, 0, -0.18, k); lerpB(12, 0.68 + w3 * 0.08, 0, 0, k); lerpB(13, 0.48, 0, 0, k);
+        lerpB(14, 0.26 - w1 * 0.06, 0, 0.18, k);  lerpB(15, 0.84 - w3 * 0.08, 0, 0, k); lerpB(16, 0.48, 0, 0, k);
       }
     }
     // melee: torso twist into the swing
@@ -664,8 +650,37 @@
         freeS.lerp(gs, W.knock); freeT.lerp(gt, W.knock);
       }
       if (W.sky > 0.001) {
-        freeS.lerp(_v3.set(0.55, 0.12, -0.05).applyQuaternion(chestM).add(chestP), W.sky);
-        freeT.lerp(_v4.set(-0.55, 0.12, -0.05).applyQuaternion(chestM).add(chestP), W.sky);
+        // Per-hero Apex Legends IK arm targets with lively wind flutter (no stiff T-pose!)
+        const hid = s.heroId || 'thor';
+        const wf = Math.sin(t * 8.5) * 0.045, wc = Math.cos(t * 6.3) * 0.04;
+        let ls, rs;
+        if (hid === 'thor') {
+          // Superman fist-forward right arm, swept-back left stabilizer arm
+          rs = _v4.set(-0.14 + wc, 0.56 + wf, 0.26);
+          ls = _v3.set(0.42 - wc, -0.26 - wf, -0.22);
+        } else if (hid === 'loki') {
+          // Sly trickster swept-cloak dive (elbows bent, hands poised near ribs/swept back)
+          ls = _v3.set(0.38 + wf, -0.14 + wc, -0.18);
+          rs = _v4.set(-0.32 - wf, 0.10 - wc, 0.14);
+        } else if (hid === 'hades') {
+          // Underworld Sovereign wide menacing wingspan swept back
+          ls = _v3.set(0.58 + wc, 0.08 + wf, -0.26);
+          rs = _v4.set(-0.58 - wc, 0.08 - wf, -0.26);
+        } else if (hid === 'hela') {
+          // Predator falcon dive: arms tightly swept back like blades
+          ls = _v3.set(0.34 + wf, -0.34 + wc, -0.20);
+          rs = _v4.set(-0.34 - wf, -0.34 - wc, -0.20);
+        } else if (hid === 'zeus') {
+          // Imperial Sky-King hawk dive: strong angled sweep
+          ls = _v3.set(0.50 + wf, -0.18 + wc, -0.22);
+          rs = _v4.set(-0.50 - wf, -0.18 - wc, -0.22);
+        } else {
+          // Valkyrie VTOL jetpack dive: swept-back aerodynamic wing stabilizer arms
+          ls = _v3.set(0.54 + wc, -0.14 + wf, -0.26);
+          rs = _v4.set(-0.54 - wc, -0.14 - wf, -0.26);
+        }
+        freeS.lerp(ls.applyQuaternion(chestM).add(chestP), W.sky);
+        freeT.lerp(rs.applyQuaternion(chestM).add(chestP), W.sky);
       }
       if (W.dead > 0.001 || dead) {
         const kk = dead ? 1 : W.dead;

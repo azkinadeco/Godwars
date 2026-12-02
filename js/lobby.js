@@ -373,8 +373,9 @@
 
   const shortRole = (h) => String(h.role || '').split('/')[0].trim();
   const MODE_DESC = {
-    trios: 'Squads of 3 · 16 contenders · last squad standing',
-    solos: 'Every god for themself · 16 contenders',
+    trios: 'Squads of 3 · 32 contenders · last squad standing',
+    solos: 'Every god for themself · 32 contenders',
+    classic: '10 vs 10 TDM · tight PB/COD arena · first to 60 kills',
     firing_range: 'Practice range · test weapons and abilities',
     online: 'Play live with friends in a shared room'
   };

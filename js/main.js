@@ -511,6 +511,8 @@ class GodWarsGame {
           window.NET.startArena(name, (roomEl && roomEl.value.trim()) || 'ASGARD');
         } else if (this.gameMode === 'firing_range') {
           this.startBattleRoyaleMatch(true, true);
+        } else if (this.gameMode === 'classic') {
+          this.startBattleRoyaleMatch(true, false);
         } else {
           this.openLegendSelectSequence();
         }
@@ -1359,7 +1361,7 @@ class GodWarsGame {
     if (elSquad) {
       elSquad.innerHTML = this.gameMode === 'trios'
         ? `<span>PICK 1: <b>YOU (${h.name})</b></span><span>PICK 2: <b>ALLY (${a1.toUpperCase()})</b></span><span>PICK 3: <b>ALLY (${a2.toUpperCase()})</b></span>`
-        : `<span>SOLO CONTENDER: <b>YOU (${h.name})</b> • 16 PLAYERS FFA</span>`;
+        : `<span>SOLO CONTENDER: <b>YOU (${h.name})</b> • 32 PLAYERS FFA</span>`;
     }
   }
 
@@ -1432,9 +1434,19 @@ class GodWarsGame {
     }
     this.scene.add(this.camera);
 
+    this.isClassicMode = (this.gameMode === 'classic' && !isFiringRange);
+    this.classicScore = { blue: 0, red: 0, target: 60 };
+    const csHud = document.getElementById('hud-classic-score');
+    if (csHud) {
+      csHud.classList.toggle('hidden', !this.isClassicMode);
+      const bEl = document.getElementById('cs-blue-val'), rEl = document.getElementById('cs-red-val');
+      if (bEl) bEl.textContent = '0';
+      if (rEl) rEl.textContent = '0';
+    }
+
     this.world = new window.AsgardWorld(this.scene);
     try {
-      this.world.build();
+      this.world.build(this.isClassicMode ? 'classic' : 'survival');
     } catch (e) {
       console.error('World build error:', e);
     }
@@ -1463,7 +1475,7 @@ class GodWarsGame {
       knockdownShieldHp: 120,
       reviveProgress: 0,
       usedSelfRevive: false,
-      inDropship: !instantGroundDrop && !isFiringRange,
+      inDropship: !instantGroundDrop && !isFiringRange && !this.isClassicMode,
       skydiving: false,
       ziplining: false,
       activeZipline: null,
@@ -1482,7 +1494,11 @@ class GodWarsGame {
       shield: tierInfo.maxShield,
       kills: 0,
       damageDealt: isFiringRange ? 500 : 0,
-      position: new THREE.Vector3(instantGroundDrop ? 22 : 0, instantGroundDrop || isFiringRange ? 3.5 : window.GODWARS_DATA.MATCH_CONFIG.dropshipHeight, instantGroundDrop ? 42 : isFiringRange ? 26 : -175),
+      position: new THREE.Vector3(
+        this.isClassicMode ? 0 : instantGroundDrop ? 22 : 0,
+        this.isClassicMode ? 1.5 : (instantGroundDrop || isFiringRange) ? 3.5 : window.GODWARS_DATA.MATCH_CONFIG.dropshipHeight,
+        this.isClassicMode ? 27 : instantGroundDrop ? 42 : isFiringRange ? 26 : -175
+      ),
       velocity: new THREE.Vector3(),
       yaw: instantGroundDrop ? Math.atan2(22, 42) : 0,
       pitch: 0,
@@ -1607,14 +1623,37 @@ class GodWarsGame {
         dummy.mesh.visible = true;
         this.bots.push(dummy);
       });
+    } else if (this.isClassicMode) {
+      // CLASSIC 10 vs 10 TDM: 9 Allied Asgard Gods (South Base, teamId=0) vs 10 Enemy Helheim Gods (North Base, teamId=1)
+      for (let i = 0; i < 19; i++) {
+        const isAlly = i < 9;
+        const teamId = isAlly ? 0 : 1;
+        const laneIdx = isAlly ? i : (i - 9);
+        const bHero = heroKeys[i % heroKeys.length];
+        const bWep = weaponKeys[i % weaponKeys.length];
+        const bName = isAlly ? `ASGARD_${botNames[i] || ('GOD_' + (i + 1))}` : `HELHEIM_${botNames[i] || ('FOE_' + (i - 8))}`;
+        const bot = new window.AIContender(i, bName, bHero, bWep, this, false, teamId, isAlly);
+        bot.inDropship = false;
+        bot.skydiving = false;
+        const sx = -32 + (laneIdx % 10) * 7.2 + (Math.random() - 0.5) * 2.5;
+        const sz = isAlly ? (25 + Math.random() * 4) : (-25 - Math.random() * 4);
+        bot.position.set(sx, 0, sz);
+        bot.dropTarget.set((Math.random() - 0.5) * 44, 0, (Math.random() - 0.5) * 26);
+        bot.mesh.position.copy(bot.position);
+        bot.mesh.visible = true;
+        this.bots.push(bot);
+        if (isAlly) this.allies.push(bot);
+      }
     } else {
+      // SURVIVAL ROYALE: 32 TOTAL CONTENDERS (1 Player + 31 AI Gods!)
       const isTrios = this.gameMode === 'trios';
-      for (let i = 0; i < 15; i++) {
+      const botCount = Math.max(15, (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32) - 1);
+      for (let i = 0; i < botCount; i++) {
         const isAlly = isTrios && (i === 0 || i === 1);
         const teamId = isAlly ? 0 : isTrios ? (Math.floor((i - 2) / 3) + 1) : (i + 1);
         const bHero = isAlly ? (i === 0 ? ally1Hero : ally2Hero) : heroKeys[i % heroKeys.length];
         const bWep = weaponKeys[i % weaponKeys.length];
-        const bName = isAlly ? `ALLY_${bHero.toUpperCase()}` : botNames[i];
+        const bName = isAlly ? `ALLY_${bHero.toUpperCase()}` : (botNames[i] || `GOD_CONTENDER_${i + 1}`);
 
         const bot = new window.AIContender(i, bName, bHero, bWep, this, false, teamId, isAlly);
         if (instantGroundDrop) {
@@ -1714,7 +1753,7 @@ class GodWarsGame {
     const champNameEl = document.getElementById('intro-champ-name');
     const champSubEl = document.getElementById('intro-champ-sub');
     if (champNameEl) champNameEl.textContent = `${hData.classIcon} YOU (${hData.name}) & SQUAD`;
-    if (champSubEl) champSubEl.textContent = `MODE: ${this.gameMode.toUpperCase()} ROYALE • 16 CONTENDERS • ASGARD ISLAND`;
+    if (champSubEl) champSubEl.textContent = `MODE: ${this.gameMode.toUpperCase()} ROYALE • 32 CONTENDERS • ASGARD ISLAND`;
 
     overlay.classList.remove('hidden');
     window.SFX.announce('This is your Champion Squad. Prepare for Bifrost launch.');
@@ -4287,7 +4326,7 @@ class GodWarsGame {
           p.diveTrail.scale.set(1, (0.75 + diveFactor * 0.65) * pulse, 1);
         }
         if (window.HeroAnim) {
-          window.HeroAnim.drive(p.thirdPersonMesh, { heroId: p.heroId, skydive: true, grounded: false, noGun: true, reload: -1, melee: -1 }, dt);
+          window.HeroAnim.drive(p.thirdPersonMesh, { heroId: p.heroId, skydive: true, skyBank: moveRight || 0, grounded: false, noGun: true, reload: -1, melee: -1 }, dt);
         }
       }
 
@@ -5584,7 +5623,7 @@ class GodWarsGame {
   }
 
   checkMatchState() {
-    if (this.isOnline) return; // arena is endless free-for-all with respawns
+    if (this.isOnline || this.isClassicMode) return; // online & classic 10v10 use respawn/score win rules
     if (!this.matchActive || this.isFiringRange) return;
     const aliveEnemies = this.bots.filter(b => b.alive && !b.isAlly).length;
 
@@ -5629,10 +5668,13 @@ class GodWarsGame {
 
     if (modal && title && subtitle && stats) {
       modal.classList.remove('hidden');
+      const totalContenders = this.isClassicMode ? 20 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32);
       if (isChampion) {
-        title.textContent = 'CHAMPION OF ASGARD';
+        title.textContent = this.isClassicMode ? 'ASGARD VICTORY (10v10)' : 'CHAMPION OF ASGARD';
         title.style.color = '#fbbf24';
-        subtitle.textContent = 'YOUR SQUAD CONQUERED THE GOD WARS BATTLE ROYALE (#1 / 16)';
+        subtitle.textContent = this.isClassicMode
+          ? `FINAL SCORE: ASGARD ${this.classicScore.blue} — ${this.classicScore.red} HELHEIM`
+          : `YOUR SQUAD CONQUERED THE GOD WARS BATTLE ROYALE (#1 / ${totalContenders})`;
         window.SFX.playAbility('ultimate');
         window.SFX.announce('You are the Champion of Asgard.');
         const winHero = this.player.heroId;
@@ -5643,11 +5685,13 @@ class GodWarsGame {
         }, 2300);
         if (specBtn) specBtn.classList.add('hidden');
       } else {
-        title.textContent = 'SQUAD ELIMINATED';
+        title.textContent = this.isClassicMode ? 'HELHEIM WINS (10v10)' : 'SQUAD ELIMINATED';
         title.style.color = '#f43f5e';
-        subtitle.textContent = `PLACEMENT: #${placement} OF 16 CONTENDERS`;
+        subtitle.textContent = this.isClassicMode
+          ? `FINAL SCORE: ASGARD ${this.classicScore.blue} — ${this.classicScore.red} HELHEIM`
+          : `PLACEMENT: #${placement} OF ${totalContenders} CONTENDERS`;
         window.SFX.announce('squad_eliminated');
-        if (specBtn) specBtn.classList.toggle('hidden', this.bots.filter(b => b.alive).length === 0);
+        if (specBtn) specBtn.classList.toggle('hidden', this.isClassicMode || this.bots.filter(b => b.alive).length === 0);
       }
 
       const hData = window.GODWARS_DATA.HEROES[this.player.heroId];
@@ -5668,7 +5712,7 @@ class GodWarsGame {
 
       stats.innerHTML = `
         <div class="end-stat-box"><span>HERO</span><b>${hData.name}</b></div>
-        <div class="end-stat-box"><span>PLACEMENT</span><b>#${placement} / 16</b></div>
+        <div class="end-stat-box"><span>PLACEMENT</span><b>#${placement} / ${totalContenders}</b></div>
         <div class="end-stat-box"><span>ELIMINATIONS</span><b>${this.player.kills}</b></div>
         <div class="end-stat-box"><span>DAMAGE DEALT</span><b>${Math.round(this.player.damageDealt)}</b></div>
         <div class="end-stat-box"><span>ACCURACY / HS</span><b>${acc}% (${this.player.headshotsLanded || 0} HS)</b></div>

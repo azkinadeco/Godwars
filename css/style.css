@@ -3427,3 +3427,29 @@ body.mobile-mode #kill-feed { max-width: 150px; font-size: 8.5px; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Classic 10v10 TDM Scoreboard (Top-Center PB / COD Style) */
+#hud-classic-score {
+  position: fixed;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  background: rgba(8, 12, 22, 0.84);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+#hud-classic-score.hidden { display: none; }
+#hud-classic-score .cs-team { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 12px; letter-spacing: 1px; }
+#hud-classic-score .cs-team b { font-size: 20px; line-height: 1; }
+#hud-classic-score .cs-blue { color: #38bdf8; }
+#hud-classic-score .cs-red { color: #f43f5e; }
+#hud-classic-score .cs-mid { display: flex; flex-direction: column; align-items: center; padding: 0 10px; border-left: 1px solid rgba(255,255,255,0.14); border-right: 1px solid rgba(255,255,255,0.14); }
+#hud-classic-score .cs-mid small { font-size: 8px; letter-spacing: 1.4px; color: #94a3b8; font-weight: 800; }
+#hud-classic-score .cs-mid b { font-size: 12px; color: #fbbf24; font-weight: 900; }

@@ -49,9 +49,10 @@ class AIContender {
       0,
       poi.z + Math.sin(angle) * dist
     );
-    this.dropDelay = isAlly ? 1.5 : (1.0 + (this.teamId / 6) * 8.5);
+    this.dropDelay = isAlly ? 1.2 : (0.8 + ((this.teamId % 10) / 10) * 6.5);
 
-    this.position = new THREE.Vector3(this.dropTarget.x, isDummy ? 0 : 115, this.dropTarget.z);
+    const dropH = (window.GODWARS_DATA.MATCH_CONFIG && window.GODWARS_DATA.MATCH_CONFIG.dropshipHeight) || 215;
+    this.position = new THREE.Vector3(this.dropTarget.x, isDummy ? 0 : dropH, this.dropTarget.z);
     this.velocity = new THREE.Vector3();
     this.moveTarget = this.dropTarget.clone();
 
@@ -205,12 +206,12 @@ class AIContender {
 
     if (this.diveTrail && this.diveTrail.visible) this.diveTrail.visible = false;
 
-    // 2. Check Ragnarok Storm Ring Damage
-    const distToRingCenter = Math.hypot(
+    // 2. Check Ragnarok Storm Ring Damage (skipped in Classic 10v10 TDM!)
+    const distToRingCenter = this.game.isClassicMode ? 0 : Math.hypot(
       this.position.x - this.game.ringCenter.x,
       this.position.z - this.game.ringCenter.z
     );
-    if (distToRingCenter > this.game.ringRadius) {
+    if (!this.game.isClassicMode && distToRingCenter > this.game.ringRadius) {
       this.ringDmgAccum = (this.ringDmgAccum || 0) + this.game.ringDamagePerSec * dt;
       if (this.ringDmgAccum >= 2) {
         const dmg = Math.floor(this.ringDmgAccum);
@@ -250,7 +251,13 @@ class AIContender {
       this.retargetTimer = 0.55 + Math.random() * 0.35;
       this.currentEnemy = this.findBestTarget();
 
-      if (distToRingCenter > this.game.ringRadius * 0.85) {
+      if (this.game.isClassicMode) {
+        // Classic 10v10 PB/COD 3-Lane Aggressive Waypoints (West Foundry / Center Valhalla / East Hangar)
+        const lane = this.id % 3;
+        const lx = lane === 0 ? -28 : lane === 1 ? 0 : 28;
+        const pushZ = this.teamId === 0 ? (-10 - Math.random() * 14) : (10 + Math.random() * 14);
+        this.moveTarget.set(lx + (Math.random() - 0.5) * 10, 0, pushZ);
+      } else if (distToRingCenter > this.game.ringRadius * 0.85) {
         const angle = Math.atan2(
           this.game.ringCenter.z - this.position.z,
           this.game.ringCenter.x - this.position.x

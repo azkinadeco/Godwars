@@ -151,6 +151,22 @@ class SoundEngine {
     return map[key] || null;
   }
 
+  _getHeroCaption(heroId, key) {
+    const nm = String(heroId || 'HERO').toUpperCase();
+    const map = {
+      tactical: `${nm}: Deploying tactical ability!`,
+      ultimate: `${nm}: Unleashing Ultimate!`,
+      kill: `${nm}: Target eliminated.`,
+      heal: `${nm}: Recharging shields.`,
+      ping_enemy: `${nm}: Hostile spotted!`,
+      ping_go: `${nm}: Moving to waypoint.`,
+      ping_defend: `${nm}: Holding this perimeter.`,
+      ping_loot: `${nm}: Gear over here.`,
+      victory: `${nm}: Victory belongs to us!`,
+    };
+    return map[key] || null;
+  }
+
   _showSubtitle(text, durationMs = 2800) {
     if (!text) return;
     const el = typeof document !== 'undefined' && document.getElementById('hud-voice-subtitle');
@@ -992,6 +1008,8 @@ Object.assign(SoundEngine.prototype, {
     this._lastHeroLineAt = now;
 
     const h = this._normalizeHeroId(heroId);
+    const heroCap = this._getHeroCaption ? this._getHeroCaption(h, lineKey) : null;
+    if (heroCap && !(opts.dist > 18)) this._showSubtitle(heroCap, 2600);
     const url = `assets/audio/heroes/${h}/${lineKey}.mp3`;
     this._playStudioClip(url, {
       channel: opts.channel || 'dialogue',
