@@ -915,25 +915,39 @@ html, body {
 
 #btn-dropship-launch {
   position: absolute;
-  top: 72%;
+  bottom: 18%;
   left: 50%;
   transform: translateX(-50%);
   pointer-events: auto;
-  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: linear-gradient(135deg, rgba(20, 12, 34, 0.92), rgba(140, 26, 46, 0.92));
   color: #fff;
-  border: 2px solid #fde047;
-  padding: 14px 32px;
-  font-size: 16px;
-  font-weight: 900;
-  letter-spacing: 1.5px;
-  border-radius: 8px;
+  border: 1.5px solid #fbbf24;
+  border-left: 5px solid #e11d48;
+  padding: 11px 30px;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
   cursor: pointer;
-  box-shadow: 0 0 28px rgba(245, 158, 11, 0.8);
-  animation: pulseBtn 1.1s infinite alternate;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.55), 0 0 24px rgba(225, 29, 72, 0.45);
+  animation: pulseBtn 1.25s ease-in-out infinite alternate;
+}
+#btn-dropship-launch .drop-btn-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 2.2px;
+  color: #fde047;
+  opacity: 0.9;
+}
+#btn-dropship-launch .drop-btn-main {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 2px;
 }
 @keyframes pulseBtn {
   from { transform: translateX(-50%) scale(1); }
-  to { transform: translateX(-50%) scale(1.06); }
+  to { transform: translateX(-50%) scale(1.04); }
 }
 
 /* Bottom-Left Squadmates & Player Segmented Evo Shield Card */
@@ -1197,22 +1211,60 @@ html, body {
 
 #champion-intro-overlay {
   position: fixed;
-  inset: 0;
+  top: 15%;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 25;
-  background: radial-gradient(circle, rgba(15, 23, 42, 0.72), rgba(7, 11, 25, 0.96));
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
   pointer-events: none;
+  animation: champSlideIn 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes champSlideIn {
+  from { opacity: 0; transform: translate(-50%, -14px) scale(0.96); }
+  to   { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 .champ-banner-box {
-  border: 2px solid var(--gold);
-  background: rgba(15, 23, 42, 0.92);
-  padding: 28px 48px;
-  clip-path: polygon(22px 0, 100% 0, calc(100% - 22px) 100%, 0 100%);
-  box-shadow: 0 0 50px rgba(251, 191, 36, 0.45);
+  min-width: 280px;
+  max-width: min(440px, 86vw);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-left: 4px solid #e11d48;
+  background: linear-gradient(135deg, rgba(9, 13, 24, 0.9), rgba(20, 26, 44, 0.86));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  padding: 12px 26px;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+.champ-banner-box .champ-kicker {
+  font-size: 9px;
+  color: #38bdf8;
+  font-weight: 800;
+  letter-spacing: 2.4px;
+  text-transform: uppercase;
+}
+.champ-banner-box .champ-title {
+  font-size: 20px;
+  color: #fbbf24;
+  font-weight: 900;
+  letter-spacing: 3px;
+  margin: 2px 0 3px;
+  line-height: 1.1;
+}
+.champ-banner-box .champ-name {
+  font-size: 13px;
+  color: #f8fafc;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.champ-banner-box .champ-sub {
+  font-size: 10px;
+  color: #94a3b8;
+  letter-spacing: 1.1px;
+  margin-top: 2px;
 }
 
 #speed-lines-overlay {
@@ -2749,17 +2801,19 @@ body.mobile-mode #mobile-touch-controls #btn-touch-grenade.hv4-btn { border-colo
 .hv4-badge.hidden { display: none; }
 #btn-touch-ult .hv4-badge.cd { font-size: 8.5px; transform: translate(50%, 140%); }
 
-/* right-thumb cluster (all 44px+; scaled by Touch Button Size) */
-body.mobile-mode #mobile-touch-controls #btn-touch-fire     { right: calc(16px + env(safe-area-inset-right));  bottom: calc(54px + env(safe-area-inset-bottom));  width: 66px; height: 66px; left: auto; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-melee    { right: calc(90px + env(safe-area-inset-right));  bottom: calc(12px + env(safe-area-inset-bottom));  width: 44px; height: 44px; left: auto; top: auto; display: flex; position: absolute; border-color: rgba(216,180,254,.55); }
-body.mobile-mode #mobile-touch-controls #btn-touch-reload   { right: calc(146px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom));  width: 44px; height: 44px; left: auto; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-slide    { right: calc(92px + env(safe-area-inset-right));  bottom: calc(68px + env(safe-area-inset-bottom));  width: 46px; height: 46px; left: auto; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-heal     { right: calc(148px + env(safe-area-inset-right)); bottom: calc(64px + env(safe-area-inset-bottom));  width: 46px; height: 46px; left: auto; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-grenade  { right: calc(204px + env(safe-area-inset-right)); bottom: calc(66px + env(safe-area-inset-bottom));  width: 44px; height: 44px; left: auto; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-ads      { right: calc(22px + env(safe-area-inset-right));  bottom: calc(130px + env(safe-area-inset-bottom)); width: 46px; height: 46px; left: auto; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-jump     { right: calc(82px + env(safe-area-inset-right));  bottom: calc(124px + env(safe-area-inset-bottom)); width: 50px; height: 50px; left: auto; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-tactical { right: calc(142px + env(safe-area-inset-right)); bottom: calc(120px + env(safe-area-inset-bottom)); width: 46px; height: 46px; left: auto; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-ult      { right: calc(198px + env(safe-area-inset-right)); bottom: calc(118px + env(safe-area-inset-bottom)); width: 48px; height: 48px; left: auto; top: auto; }
+/* Apex Legends Mobile ergonomic layout: clean breathing room around Fire button, abilities stacked top-right, consumables flanking center dock */
+body.mobile-mode #mobile-touch-controls #btn-touch-fire     { right: calc(18px + env(safe-area-inset-right));  bottom: calc(56px + env(safe-area-inset-bottom));  width: 68px; height: 68px; left: auto; top: auto; }
+body.mobile-mode #mobile-touch-controls #btn-touch-ads      { right: calc(22px + env(safe-area-inset-right));  bottom: calc(146px + env(safe-area-inset-bottom)); width: 46px; height: 46px; left: auto; top: auto; }
+body.mobile-mode #mobile-touch-controls #btn-touch-jump     { right: calc(96px + env(safe-area-inset-right));  bottom: calc(134px + env(safe-area-inset-bottom)); width: 48px; height: 48px; left: auto; top: auto; }
+body.mobile-mode #mobile-touch-controls #btn-touch-slide    { right: calc(106px + env(safe-area-inset-right)); bottom: calc(64px + env(safe-area-inset-bottom));  width: 46px; height: 46px; left: auto; top: auto; }
+body.mobile-mode #mobile-touch-controls #btn-touch-melee    { right: calc(104px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom));  width: 42px; height: 42px; left: auto; top: auto; display: flex; position: absolute; border-color: rgba(216,180,254,.55); }
+body.mobile-mode #mobile-touch-controls #btn-touch-reload   { right: calc(162px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom));  width: 42px; height: 42px; left: auto; top: auto; }
+/* Abilities relocated cleanly above ADS/Jump so zero mis-taps near Fire */
+body.mobile-mode #mobile-touch-controls #btn-touch-tactical { right: calc(22px + env(safe-area-inset-right));  bottom: calc(210px + env(safe-area-inset-bottom)); width: 44px; height: 44px; left: auto; top: auto; }
+body.mobile-mode #mobile-touch-controls #btn-touch-ult      { right: calc(80px + env(safe-area-inset-right));  bottom: calc(210px + env(safe-area-inset-bottom)); width: 46px; height: 46px; left: auto; top: auto; }
+/* Heal & Bomb cleanly flank the bottom-center weapon dock */
+body.mobile-mode #mobile-touch-controls #btn-touch-heal     { left: calc(50% - 176px); right: auto; bottom: calc(14px + env(safe-area-inset-bottom)); width: 44px; height: 44px; top: auto; }
+body.mobile-mode #mobile-touch-controls #btn-touch-grenade  { left: calc(50% + 132px); right: auto; bottom: calc(14px + env(safe-area-inset-bottom)); width: 44px; height: 44px; top: auto; }
 body.mobile-mode #mobile-touch-controls .touch-btn { transform-origin: center; }
 /* look zone stops above the bottom row so weapon chips stay tappable */
 body.mobile-mode #touch-look-zone { height: calc(100dvh - 116px); }
@@ -3312,4 +3366,76 @@ body.mobile-mode #kill-feed { max-width: 150px; font-size: 8.5px; }
   #match-end-title { font-size: 22px; letter-spacing: 3px; }
   #match-end-modal .end-stat-box b { font-size: 14px; }
   #match-end-modal .btn-apex-play, #match-end-modal .btn-apex-secondary { padding: 8px 12px; font-size: 11px; min-height: 32px; }
+}
+
+/* =========================================================================
+   AUDIT PHASE 3: VOICE SUBTITLES (WCAG 1.2.2), LOADING GATE & REDUCED MOTION
+   ========================================================================= */
+#hud-voice-subtitle {
+  position: fixed;
+  bottom: 124px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  max-width: min(560px, 86vw);
+  padding: 5px 14px;
+  background: rgba(8, 12, 22, 0.78);
+  border-left: 3px solid #fbbf24;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-align: center;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+#match-loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: radial-gradient(circle at 50% 40%, rgba(16, 22, 38, 0.94), rgba(6, 9, 18, 0.98));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+#match-loading-overlay .ml-card {
+  width: min(400px, 86vw);
+  padding: 20px 26px;
+  background: rgba(12, 17, 30, 0.92);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-left: 4px solid #e11d48;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+}
+#match-loading-overlay .ml-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #38bdf8;
+}
+#match-loading-overlay .ml-title {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 1.2px;
+  color: #f8fafc;
+  margin: 6px 0 12px;
+}
+#match-loading-overlay .ml-bar {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+#match-loading-overlay .ml-fill {
+  height: 100%;
+  width: 20%;
+  background: linear-gradient(90deg, #e11d48, #fbbf24);
+  transition: width 0.28s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

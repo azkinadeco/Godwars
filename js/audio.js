@@ -127,10 +127,46 @@ class SoundEngine {
     });
   }
 
+  _getAnnouncerCaption(key) {
+    const map = {
+      firing_range: 'ANNOUNCER: Welcome to the Asgard Firing Range.',
+      champion_squad: 'ANNOUNCER: This is your Champion Squad. Prepare for Bifrost launch.',
+      quick_drop: 'ANNOUNCER: Entering Asgard Royale. Weapons hot.',
+      first_blood: 'ANNOUNCER: First blood.',
+      double_kill: 'ANNOUNCER: Double kill!',
+      triple_kill: 'ANNOUNCER: Triple kill!',
+      godlike_rampage: 'ANNOUNCER: Godlike rampage!',
+      kill_leader: 'ANNOUNCER: Attention. You are the new Kill Leader.',
+      care_package: 'ANNOUNCER: Care package incoming.',
+      respawn: 'ANNOUNCER: Dropship inbound. Squadmate respawned.',
+      survey_beacon: 'ANNOUNCER: Survey beacon activated. All hostiles scanned.',
+      ring_1: 'ANNOUNCER: Ring round one closing.',
+      ring_2: 'ANNOUNCER: Ring round two closing.',
+      ring_3: 'ANNOUNCER: Ring round three closing.',
+      ring_4: 'ANNOUNCER: Final ring closing. Fight for survival.',
+      champion: 'ANNOUNCER: You are the Champion of Asgard.',
+      squad_eliminated: 'ANNOUNCER: Squad eliminated.',
+      squad_wiped: 'ANNOUNCER: Enemy squad wiped.',
+    };
+    return map[key] || null;
+  }
+
+  _showSubtitle(text, durationMs = 2800) {
+    if (!text) return;
+    const el = typeof document !== 'undefined' && document.getElementById('hud-voice-subtitle');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove('hidden');
+    clearTimeout(this._subTimer);
+    this._subTimer = setTimeout(() => el.classList.add('hidden'), durationMs);
+  }
+
   announce(textOrKey, opts = {}) {
     if (!this.enabled || !this.voiceEnabled) return;
     const key = this._resolveAnnouncerKey(textOrKey);
     if (!key) return;
+    const cap = this._getAnnouncerCaption(key);
+    if (cap) this._showSubtitle(cap, 3000);
     const url = `assets/audio/announcer/${key}.mp3`;
     this._playStudioClip(url, {
       channel: 'announcer',

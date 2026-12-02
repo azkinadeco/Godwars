@@ -104,7 +104,8 @@
       this.sceneRT = THREE.WebGLMultisampleRenderTarget
         ? new THREE.WebGLMultisampleRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter })
         : new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat });
-      if (this.sceneRT.samples !== undefined) this.sceneRT.samples = 4;
+      if (this.sceneRT.samples !== undefined) this.sceneRT.samples = 2;
+      this._sizeVec = new THREE.Vector2();
       this.brightRT = new THREE.WebGLRenderTarget(1, 1, rtOpts);
       this.a1 = new THREE.WebGLRenderTarget(1, 1, rtOpts);
       this.a2 = new THREE.WebGLRenderTarget(1, 1, rtOpts);
@@ -140,7 +141,7 @@
     }
 
     _resize() {
-      const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      const size = this.renderer.getDrawingBufferSize(this._sizeVec || (this._sizeVec = new THREE.Vector2()));
       const w = Math.max(1, size.x | 0), h = Math.max(1, size.y | 0);
       if (w === this.w && h === this.h) return;
       this.w = w; this.h = h;

@@ -107,7 +107,7 @@
           </div>
           <div id="lv4-mode-desc" class="lv4-mode-desc">3-player squads, 16 contenders</div>
           <div id="online-arena-fields" class="online-arena-fields hidden">
-            <input id="online-name" maxlength="14" placeholder="NAMA KAMU" autocomplete="off" aria-label="Nama pemain" />
+            <input id="online-name" maxlength="14" placeholder="YOUR NAME" autocomplete="off" aria-label="Player name" />
             <input id="online-room" maxlength="12" placeholder="ROOM" value="ASGARD" autocomplete="off" aria-label="Kode room" />
           </div>
           <div id="online-status" class="online-status hidden" role="status" aria-live="polite"></div>
@@ -335,13 +335,15 @@
       <div id="kill-feed"></div>
     </div>
 
-    <!-- Euphoria-Inspired Live Combat Combo & Style Rank Meter (C -> B -> A -> S -> SS -> SSS) -->
-    <div id="hud-combo-meter" class="hidden">
-      <div id="combo-rank-badge" class="combo-rank r-c">C</div>
-      <div class="combo-info">
-        <div class="combo-count-row"><b id="combo-hit-count">1</b><span>HITS</span></div>
-        <div id="combo-total-dmg" class="combo-dmg-text">0 DMG</div>
-        <div class="combo-bar-track"><div id="combo-timer-fill"></div></div>
+    <!-- WCAG 1.2.2 English Voice Subtitle / Closed-Caption Ticker -->
+    <div id="hud-voice-subtitle" class="hidden" role="status" aria-live="polite"></div>
+
+    <!-- Apex-Style Pre-Match Asset Loading Gate -->
+    <div id="match-loading-overlay" class="hidden">
+      <div class="ml-card">
+        <div class="ml-kicker">ASGARD ROYALE • DEPLOYING TITAN WARSHIP</div>
+        <div class="ml-title" id="ml-status-text">PREPARING BATTLEFIELD…</div>
+        <div class="ml-bar"><div class="ml-fill" id="ml-bar-fill"></div></div>
       </div>
     </div>
 
@@ -421,7 +423,10 @@
     <div id="hud-loot-prompt" class="hidden"></div>
     <div id="loot-panel" class="hidden"></div>
     <div id="pickup-feed"></div>
-    <button id="btn-dropship-launch" class="hidden">⚡ LAUNCH TO ASGARD [SPACE / TAP]</button>
+    <button id="btn-dropship-launch" class="hidden">
+      <span class="drop-btn-kicker">TITAN WARSHIP BAY • ALT 215M</span>
+      <span class="drop-btn-main">LAUNCH [SPACE / TAP]</span>
+    </button>
 
     <!-- Bottom-Left Allied Trio Squadmates Live Bars + Player Segmented 25-HP Evo Shield Card -->
     <div id="hud-squadmates-list"></div>
@@ -590,13 +595,13 @@
     </div>
   </div>
 
-  <!-- Pre-Match Apex Legends "CHAMPION SQUAD" Broadcast Intro Overlay -->
+  <!-- Pre-Match Apex Legends "CHAMPION SQUAD" Broadcast Intro Overlay (Sleek & Proportioned) -->
   <div id="champion-intro-overlay" class="hidden">
     <div class="champ-banner-box">
-      <div style="font-size:13px;color:#38bdf8;font-weight:900;letter-spacing:3px;">⚡ ASGARD ROYALE BROADCAST ⚡</div>
-      <h1 style="font-size:38px;color:#fbbf24;font-weight:900;letter-spacing:3px;margin:10px 0;">CHAMPION SQUAD</h1>
-      <div id="intro-champ-name" style="font-size:22px;color:#fff;font-weight:900;">⚡ YOU (THOR) & SQUAD</div>
-      <div id="intro-champ-sub" style="font-size:12px;color:#94a3b8;margin-top:6px;">MODE: TRIOS ROYALE • 16 CONTENDERS</div>
+      <div class="champ-kicker">ASGARD ROYALE • TITAN WARSHIP DEPLOYMENT</div>
+      <div class="champ-title">CHAMPION SQUAD</div>
+      <div id="intro-champ-name" class="champ-name">YOU (THOR) &amp; SQUAD</div>
+      <div id="intro-champ-sub" class="champ-sub">TRIOS ROYALE • 16 CONTENDERS • ASGARD ISLAND</div>
     </div>
   </div>
 
@@ -678,12 +683,12 @@
     <div class="rotate-card">
       <img src="assets/icons/logo.png?v=20261126a" alt="God Wars" style="width:88px;height:88px;border-radius:16px;margin-bottom:6px;box-shadow:0 0 20px rgba(56,189,248,0.45);" />
       <div class="rotate-phone-icon">📱</div>
-      <h2>MIRINGKAN IPHONE KE LANDSCAPE</h2>
-      <p>GOD WARS: ASGARD ROYALE didesain khusus layar horizontal (Landscape) agar kontrol 2-jempol & grafik Asgard tampil penuh seperti God Wars Mobile.</p>
+      <h2>ROTATE TO LANDSCAPE</h2>
+      <p>God Wars is built for landscape. Turn your phone sideways for full two-thumb controls.</p>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px;">
-        <button id="btn-force-landscape" class="btn-apex-play">⛶ AKTIFKAN FULLSCREEN</button>
+        <button id="btn-force-landscape" class="btn-apex-play">GO FULLSCREEN</button>
       </div>
-      <p style="font-size:10.5px;color:#38bdf8;margin-top:10px;">💡 Tips iPhone Safari: Pastikan <b>Portrait Orientation Lock</b> mati di Control Center, lalu miringkan HP Anda.</p>
+      <p style="font-size:10.5px;color:#38bdf8;margin-top:10px;">iPhone tip: turn off <b>Portrait Orientation Lock</b> in Control Center, then rotate.</p>
     </div>
   </div>
 

@@ -12,8 +12,8 @@ window.GODWARS_DATA = {
   MATCH_CONFIG: {
     totalPlayers: 16,
     islandRadius: 240,
-    dropshipHeight: 118,
-    dropshipSpeed: 34,
+    dropshipHeight: 215,
+    dropshipSpeed: 28,
     carePackageInterval: 38,
     ringPhases: [
       { round: 1, waitTime: 38, shrinkTime: 30, targetRadius: 175, damagePerSec: 3 },

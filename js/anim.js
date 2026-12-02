@@ -335,7 +335,7 @@
     tw('sky', !dead && !!s.skydive, 5);
     tw('slide', !dead && !!s.slide && !s.knocked, 12);
     tw('air', !dead && !grounded && !s.slide && !s.skydive && !s.knocked, 9);
-    tw('sprint', !dead && !!s.sprint && speed > 4 && !s.ads && !s.knocked && !s.slide && !s.heal, 8);
+    tw('sprint', !dead && !!s.sprint && speed > 4 && !s.ads && !s.firing && !s.fired && !s.knocked && !s.slide && !s.heal, 12);
     tw('crouch', !dead && !!s.crouch && !s.slide && !s.knocked, 9);
     tw('ads', !dead && !!s.ads && !s.knocked && !s.heal, 12);
     tw('heal', !dead && !!s.heal && !s.knocked, 8);
@@ -487,14 +487,54 @@
       lerpB(3, -0.45 - st.aimPitch * 0.2, 0, 0, k);
       lerpB(4, -0.45 - st.aimPitch * 0.3, 0, 0, k);
     }
-    // skydive: spread eagle, chest down (the root is pitched by the caller)
+    // skydive: unique per-hero signature aerial descent pose!
     if (W.sky > 0.001) {
-      const k = W.sky, fl = Math.sin(t * 9) * 0.04;
+      const k = W.sky, fl = Math.sin(t * 9) * 0.05, hid = s.heroId || 'thor';
       HIPS.y = lerp(HIPS.y, 0, k);
       lerpB(0, 0, 0, 0, k);
-      lerpB(11, 0.25, 0, -0.25, k); lerpB(12, 0.9 + fl, 0, 0, k); lerpB(13, 0.4, 0, 0, k);
-      lerpB(14, 0.25, 0, 0.25, k); lerpB(15, 0.9 - fl, 0, 0, k); lerpB(16, 0.4, 0, 0, k);
-      lerpB(1, -0.2, 0, 0, k); lerpB(2, -0.15, 0, 0, k); lerpB(3, -0.5, 0, 0, k); lerpB(4, -0.35, 0, 0, k);
+      if (hid === 'thor') {
+        // Superman fist-forward thunder dive
+        lerpB(11, 0.15, 0, -0.1, k); lerpB(12, 0.25 + fl, 0, 0, k); lerpB(13, 0.5, 0, 0, k);
+        lerpB(14, 0.22, 0, 0.1, k);  lerpB(15, 0.45 - fl, 0, 0, k); lerpB(16, 0.5, 0, 0, k);
+        lerpB(1, -0.12, 0.08, 0, k); lerpB(2, -0.1, 0.12, 0, k); lerpB(3, -0.55, 0, 0, k); lerpB(4, -0.45, 0, 0, k);
+        lerpB(8, -2.55, 0.05, 0.12, k); lerpB(9, -0.15, 0, 0, k); // Right fist punched straight ahead
+        lerpB(5, 0.55, -0.15, -0.35, k); lerpB(6, -0.4, 0, 0, k); // Left arm swept back
+      } else if (hid === 'loki') {
+        // Sly trickster swept-cloak glide with confident lean
+        lerpB(11, 0.1, 0.12, -0.18, k); lerpB(12, 0.75 + fl, 0, 0, k); lerpB(13, 0.35, 0, 0, k);
+        lerpB(14, 0.35, -0.1, 0.15, k); lerpB(15, 1.05 - fl, 0, 0, k); lerpB(16, 0.35, 0, 0, k);
+        lerpB(1, -0.15, 0.15, 0.08, k); lerpB(2, -0.15, 0.18, 0.06, k); lerpB(3, -0.42, -0.15, 0, k); lerpB(4, -0.3, -0.12, 0, k);
+        lerpB(5, 0.45, 0.3, -0.75, k); lerpB(6, -0.95, 0, 0, k);
+        lerpB(8, 0.45, -0.3, 0.75, k); lerpB(9, -0.95, 0, 0, k);
+      } else if (hid === 'hades') {
+        // Underworld sovereign arms-wide menacing wraith descent
+        lerpB(11, 0.12, 0, -0.22, k); lerpB(12, 0.35 + fl, 0, 0, k); lerpB(13, 0.45, 0, 0, k);
+        lerpB(14, 0.12, 0, 0.22, k);  lerpB(15, 0.35 - fl, 0, 0, k); lerpB(16, 0.45, 0, 0, k);
+        lerpB(1, -0.25, 0, 0, k); lerpB(2, -0.22, 0, 0, k); lerpB(3, -0.5, 0, 0, k); lerpB(4, -0.35, 0, 0, k);
+        lerpB(5, -0.2, 0, -1.25, k); lerpB(6, -0.25, 0, 0, k);
+        lerpB(8, -0.2, 0, 1.25, k);  lerpB(9, -0.25, 0, 0, k);
+      } else if (hid === 'zeus') {
+        // Imperial Sky-King hawk dive
+        lerpB(11, 0.18, 0, -0.14, k); lerpB(12, 0.55 + fl, 0, 0, k); lerpB(13, 0.4, 0, 0, k);
+        lerpB(14, 0.18, 0, 0.14, k);  lerpB(15, 0.55 - fl, 0, 0, k); lerpB(16, 0.4, 0, 0, k);
+        lerpB(1, -0.22, 0, 0, k); lerpB(2, -0.18, 0, 0, k); lerpB(3, -0.48, 0, 0, k); lerpB(4, -0.38, 0, 0, k);
+        lerpB(5, 0.25, 0, -0.95, k); lerpB(6, -0.35, 0, 0, k);
+        lerpB(8, 0.25, 0, 0.95, k);  lerpB(9, -0.35, 0, 0, k);
+      } else if (hid === 'hela') {
+        // Predator swept-blade dive
+        lerpB(11, 0.18, 0, -0.18, k); lerpB(12, 0.48 + fl, 0, 0, k); lerpB(13, 0.5, 0, 0, k);
+        lerpB(14, 0.28, 0, 0.18, k);  lerpB(15, 0.62 - fl, 0, 0, k); lerpB(16, 0.5, 0, 0, k);
+        lerpB(1, -0.15, 0, 0, k); lerpB(2, -0.14, 0, 0, k); lerpB(3, -0.52, 0, 0, k); lerpB(4, -0.4, 0, 0, k);
+        lerpB(5, 0.85, 0.1, -0.48, k); lerpB(6, -0.2, 0, 0, k);
+        lerpB(8, 0.85, -0.1, 0.48, k); lerpB(9, -0.2, 0, 0, k);
+      } else {
+        // Valkyrie aerial ace VTOL jetpack dive
+        lerpB(11, 0.22, 0, -0.2, k); lerpB(12, 0.72 + fl, 0, 0, k); lerpB(13, 0.45, 0, 0, k);
+        lerpB(14, 0.22, 0, 0.2, k);  lerpB(15, 0.72 - fl, 0, 0, k); lerpB(16, 0.45, 0, 0, k);
+        lerpB(1, -0.2, 0, 0, k); lerpB(2, -0.18, 0, 0, k); lerpB(3, -0.55, 0, 0, k); lerpB(4, -0.38, 0, 0, k);
+        lerpB(5, 0.65, 0, -0.85, k); lerpB(6, -0.28, 0, 0, k);
+        lerpB(8, 0.65, 0, 0.85, k);  lerpB(9, -0.28, 0, 0, k);
+      }
     }
     // melee: torso twist into the swing
     if (W.melee > 0.001) {
@@ -954,18 +994,20 @@
       _v1.set(clamp(-dYaw / dt * 0.012, -0.05, 0.05) * adsK, clamp(-dPitch / dt * 0.012, -0.04, 0.04) * adsK, 0);
       st.sway.step(_v1, 90, 13, dt);
 
-      // ---------------- base pose
+      // ---------------- base pose (firing immediately straightens gun out of sprint carry!)
       const pos = _v2, rot = _v3;
-      const speed = inp.inputLen * (p.isSprinting ? 1.4 : 1);
+      const firingNow = !!(game.isFiring || (p._lastShotAt && (performance.now() - p._lastShotAt) < 380));
+      const sprintCarry = p.isSprinting && !p.isSliding && !firingNow;
+      const speed = inp.inputLen * (sprintCarry ? 1.4 : 1);
       if (p.isADS && !healing) { pos.set(0, -0.132, -0.32); rot.set(0, 0, 0); }
       else if (p.inspectTimer > 0) {
         const it = p.inspectTimer;
         pos.set(0.06, -0.14, -0.5); rot.set(0.15, Math.sin(it * 2.6) * 0.85, Math.cos(it * 2.6) * 0.35);
-      } else if (p.isSprinting && !p.isSliding) { pos.set(0.15, -0.3, -0.5); rot.set(0.14, 0.62, -0.32); }
+      } else if (sprintCarry) { pos.set(0.15, -0.3, -0.5); rot.set(0.14, 0.62, -0.32); }
       else if (p.isSliding) { pos.set(0.15, -0.25, -0.54); rot.set(-0.04, 0.12, 0.26); }
-      else { pos.set(0.19, -0.235, -0.58); rot.set(0, 0.07, 0); }
+      else { pos.set(0.19, -0.235, -0.58); rot.set(0, firingNow ? 0.0 : 0.05, 0); }
       if (p.isCrouching && !p.isADS) { pos.y += 0.01; rot.z += 0.05; }
-      if (p.meleeTimer > 0) { pos.set(0.24, -0.36, -0.42); rot.set(-0.35, -0.3, 0.4); }
+      if (p.meleeTimer > 0) { pos.set(0.28, -0.48, -0.42); rot.set(-0.55, -0.35, 0.5); }
       if (p.holstered) { pos.set(0.19, -0.6, -0.5); rot.set(-0.6, 0, 0); }
 
       // reload choreography (gun tilt keyed to progress)
@@ -1018,9 +1060,11 @@
       if (!p.onGround) st.lastVy = p.velocity.y;
       st.wasGround = p.onGround;
 
-      // ---------------- springs
-      const P = st.pos.step(pos, p.isADS ? 380 : 260, p.isADS ? 38 : 30, dt);
-      const R = st.rot.step(rot, 240, 28, dt);
+      // ---------------- springs (snappy straighten when shooting while running!)
+      const snapK = (p.isADS || firingNow) ? 420 : 260;
+      const snapD = (p.isADS || firingNow) ? 40 : 30;
+      const P = st.pos.step(pos, snapK, snapD, dt);
+      const R = st.rot.step(rot, firingNow ? 380 : 240, firingNow ? 36 : 28, dt);
       const RC = st.rec.step(_v4.set(0, 0, 0), 420, 30, dt);
       const RR = st.recR.step(_v5.set(0, 0, 0), 360, 26, dt);
       const LD = st.land.step(_v6.set(0, 0, 0), 120, 14, dt);
@@ -1069,16 +1113,56 @@
         }
       }
 
-      // ---------------- melee: heirloom swing arc
+      // ---------------- melee: Point Blank (PB)-style 3-hit snappy combo (Slash L -> Cross Slash R -> Heavy Stab!)
       if (ud.meleeMesh) {
         const showHeirloom = !!(p.meleeTimer > 0 || p.holstered);
         ud.meleeMesh.visible = showHeirloom;
         if (p.meleeTimer > 0) {
-          const m = 1 - p.meleeTimer / 0.52;
-          const wind = sstep(0, 0.22, m), hit = sstep(0.22, 0.48, m), back = sstep(0.6, 1, m);
-          ud.meleeMesh.position.set(lerp(-0.18, 0.05, wind) - hit * 0.32 + back * 0.15, -0.06 + wind * 0.12 - hit * 0.16 + back * 0.04, -0.25 - hit * 0.1);
-          ud.meleeMesh.rotation.set(-0.4 * wind + 1.4 * hit - back, 0.5 * wind - 0.8 * hit, 0.9 * wind - 1.6 * hit + back * 0.7);
-          if (m > 0.2 && m < 0.3 && !st._meleeVox) { st._meleeVox = true; if (window.SFX && window.SFX.playVoice) window.SFX.playVoice('effort', { hero: p.heroId, vol: 0.7 }); }
+          const totalDur = p._meleeDur || 0.36;
+          const m = clamp(1 - p.meleeTimer / totalDur, 0, 1);
+          const step = p.meleeComboStep || 1;
+          const wind = sstep(0, 0.18, m);
+          const strike = sstep(0.16, 0.46, m);
+          const back = sstep(0.62, 1.0, m);
+          if (step === 1) {
+            // PB Hit 1: Crisp diagonal slash from upper-right to lower-left
+            ud.meleeMesh.position.set(
+              lerp(0.22, -0.26, strike) + back * 0.24,
+              lerp(0.10, -0.18, strike) + back * 0.10,
+              -0.26 - Math.sin(strike * Math.PI) * 0.16
+            );
+            ud.meleeMesh.rotation.set(
+              -0.3 * wind + 1.55 * strike - back * 0.9,
+              0.7 * wind - 1.35 * strike + back * 0.6,
+              0.85 * wind - 1.95 * strike + back * 1.1
+            );
+          } else if (step === 2) {
+            // PB Hit 2: Fast reverse backhand slash from lower-left to upper-right
+            ud.meleeMesh.position.set(
+              lerp(-0.26, 0.26, strike) - back * 0.18,
+              lerp(-0.14, 0.12, strike) - back * 0.08,
+              -0.25 - Math.sin(strike * Math.PI) * 0.18
+            );
+            ud.meleeMesh.rotation.set(
+              0.2 * wind + 1.1 * strike - back * 0.8,
+              -0.9 * wind + 1.55 * strike - back * 0.6,
+              -1.15 * wind + 2.05 * strike - back * 0.9
+            );
+          } else {
+            // PB Hit 3: Heavy forward thrust / vertical finisher lunge!
+            const thrust = sstep(0.15, 0.42, m) * (1 - sstep(0.58, 1.0, m));
+            ud.meleeMesh.position.set(
+              lerp(0.08, 0.0, wind) * (1 - thrust),
+              lerp(-0.12, 0.02, thrust),
+              -0.22 - thrust * 0.34
+            );
+            ud.meleeMesh.rotation.set(
+              -0.25 * wind + 1.35 * thrust,
+              0.1 * wind - 0.15 * thrust,
+              -0.25 * thrust
+            );
+          }
+          if (m > 0.15 && m < 0.28 && !st._meleeVox) { st._meleeVox = true; if (window.SFX && window.SFX.playVoice) window.SFX.playVoice('effort', { hero: p.heroId, vol: 0.7 }); }
         } else {
           st._meleeVox = false;
           if (p.holstered) { ud.meleeMesh.rotation.y += dt * 4.5; ud.meleeMesh.position.set(0.0, -0.02, -0.25); }

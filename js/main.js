@@ -1478,7 +1478,7 @@ class GodWarsGame {
       shield: tierInfo.maxShield,
       kills: 0,
       damageDealt: isFiringRange ? 500 : 0,
-      position: new THREE.Vector3(instantGroundDrop ? 22 : 0, instantGroundDrop || isFiringRange ? 3.5 : 118, instantGroundDrop ? 42 : isFiringRange ? 26 : -175),
+      position: new THREE.Vector3(instantGroundDrop ? 22 : 0, instantGroundDrop || isFiringRange ? 3.5 : window.GODWARS_DATA.MATCH_CONFIG.dropshipHeight, instantGroundDrop ? 42 : isFiringRange ? 26 : -175),
       velocity: new THREE.Vector3(),
       yaw: instantGroundDrop ? Math.atan2(22, 42) : 0,
       pitch: 0,
@@ -1539,12 +1539,27 @@ class GodWarsGame {
       fireCooldown: 0
     };
 
-    // 3rd-Person Hero Mesh for Skydiving & Knocked Down Camera!
+    // 3rd-Person Hero Mesh for Titan Warship Bay, Skydiving & Knocked Down Camera!
     this.player.thirdPersonMesh = window.ModelFactory.createHeroModel(this.selectedHeroId);
-    const trailGeo = new THREE.CylinderGeometry(0.1, 0.55, 8.5, 8);
-    const trailMat = new THREE.MeshBasicMaterial({ color: hData.hexColor, transparent: true, opacity: 0.72 });
-    const diveTrail = new THREE.Mesh(trailGeo, trailMat);
-    diveTrail.position.set(0, 4.4, 0);
+    const diveTrail = new THREE.Group();
+    const outerTrail = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.72, 11.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: hData.hexColor, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    );
+    outerTrail.position.set(0, 5.8, 0);
+    const innerTrail = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.34, 9.5, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: hData.hexAccent || 0xffffff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    );
+    innerTrail.position.set(0, 4.9, 0);
+    const auraRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.06, 8, 20),
+      new THREE.MeshBasicMaterial({ color: hData.hexColor, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    auraRing.rotation.x = Math.PI / 2;
+    auraRing.position.set(0, 1.2, 0);
+    diveTrail.add(outerTrail, innerTrail, auraRing);
+    diveTrail.visible = false;
     this.player.thirdPersonMesh.add(diveTrail);
     this.player.diveTrail = diveTrail;
     this.player.thirdPersonMesh.visible = false;
@@ -1559,10 +1574,12 @@ class GodWarsGame {
     this.fpKnockShield.visible = false;
     this.camera.add(this.fpKnockShield);
 
-    // Build Bifrost Dropship
-    this.dropship = window.ModelFactory.createDropshipModel();
-    this.dropship.position.set(-140, window.GODWARS_DATA.MATCH_CONFIG.dropshipHeight, -155);
-    this.dropshipDir = new THREE.Vector3(140, 0, 155).normalize();
+    // Build Colossal Thanos-Style Titan Warship Dropship (Blender ship_titan.glb)
+    this.dropship = window.ModelFactory.createTitanWarshipModel
+      ? window.ModelFactory.createTitanWarshipModel()
+      : window.ModelFactory.createDropshipModel();
+    this.dropship.position.set(-165, window.GODWARS_DATA.MATCH_CONFIG.dropshipHeight, -175);
+    this.dropshipDir = new THREE.Vector3(165, 0, 175).normalize();
     this.dropship.rotation.y = Math.atan2(this.dropshipDir.x, this.dropshipDir.z);
     this.scene.add(this.dropship);
 
@@ -1665,6 +1682,21 @@ class GodWarsGame {
     } else {
       const canvas = document.getElementById('game-canvas');
       window.gwSafePointerLock(canvas);
+    }
+
+    // Brief Apex-style Asset Loading Gate so Titan Warship & Modular Buildings finish mounting before drop
+    const mlOverlay = document.getElementById('match-loading-overlay');
+    const mlFill = document.getElementById('ml-bar-fill');
+    const mlTxt = document.getElementById('ml-status-text');
+    if (mlOverlay && !isFiringRange) {
+      mlOverlay.classList.remove('hidden');
+      if (mlFill) mlFill.style.width = '40%';
+      if (mlTxt) mlTxt.textContent = 'DEPLOYING TITAN WARSHIP & ASGARD POI ARCHITECTURE…';
+      setTimeout(() => { if (mlFill) mlFill.style.width = '85%'; }, 220);
+      setTimeout(() => {
+        if (mlFill) mlFill.style.width = '100%';
+        mlOverlay.classList.add('hidden');
+      }, 650);
     }
 
     if (window.SFX) {
@@ -3133,10 +3165,13 @@ class GodWarsGame {
     const p = this.player;
     if (!p || !p.alive || p.inDropship || p.meleeTimer > 0) return;
     this.cancelHealing();
-    p.meleeTimer = 0.52;
     const eyePos = this.camera.position.clone();
     const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
     this.combat.performMelee(p, eyePos, lookDir);
+    const dur = (p.meleeComboStep === 3) ? 0.46 : 0.34;
+    p._meleeDur = dur;
+    p.meleeTimer = dur;
+    this.fovKick = Math.max(this.fovKick || 0, p.meleeComboStep === 3 ? 8 : 4);
   }
 
   triggerWeaponInspect() {
@@ -3151,10 +3186,23 @@ class GodWarsGame {
     if (!this.player || !this.player.inDropship) return;
     this.player.inDropship = false;
     this.player.skydiving = true;
-    this.player.position.copy(this.dropship.position);
-    this.player.position.y -= 2.5;
+    this.player._skydiveLaunchT = 0;
+    // Exit directly out of the Titan Warship's open rear hangar ramp!
+    this.player.position.set(
+      this.dropship.position.x - this.dropshipDir.x * 38,
+      this.dropship.position.y - 5.2,
+      this.dropship.position.z - this.dropshipDir.z * 38
+    );
+    this.player.yaw = Math.atan2(-this.dropshipDir.x, -this.dropshipDir.z);
+    this.player.pitch = -0.35;
+    if (this.player.diveTrail) this.player.diveTrail.visible = true;
+    this.fovKick = 16;
+    this.camShake = 0.25;
     window.SFX.playJumpPad();
-    this.showBanner('3RD-PERSON SKYDIVE ACTIVE • AIM TOWARD YOUR TARGET POI!', '#fbbf24');
+    if (window.SFX.playHeroLine) {
+      window.SFX.playHeroLine(this.player.heroId, 'lobby_ready', { force: true });
+    }
+    this.showBanner('DROPPING FROM TITAN WARSHIP • PITCH DOWN TO DIVE FASTER!', '#fbbf24');
   }
 
   toggleHolsterWeapon() {
@@ -3972,17 +4020,45 @@ class GodWarsGame {
     const speed = window.GODWARS_DATA.MATCH_CONFIG.dropshipSpeed;
     this.dropship.position.addScaledVector(this.dropshipDir, speed * dt);
 
+    // Pulse the Titan Warship's 6 plasma engine plumes
+    if (this.dropship.userData && this.dropship.userData.plumes) {
+      const pulse = 0.88 + Math.sin(this.matchTime * 18) * 0.16;
+      for (const pl of this.dropship.userData.plumes) {
+        pl.scale.set(1, 1, pulse);
+      }
+    }
+
     if (this.player && this.player.inDropship) {
-      this.player.position.copy(this.dropship.position);
+      // Position hero standing inside the open rear hangar bay ramp looking out over Asgard!
+      const rampX = this.dropship.position.x - this.dropshipDir.x * 34;
+      const rampY = this.dropship.position.y - 3.9;
+      const rampZ = this.dropship.position.z - this.dropshipDir.z * 34;
+      this.player.position.set(rampX, rampY, rampZ);
+
+      if (this.player.thirdPersonMesh) {
+        this.player.thirdPersonMesh.visible = true;
+        this.player.thirdPersonMesh.position.set(rampX, rampY, rampZ);
+        this.player.thirdPersonMesh.rotation.set(0, Math.atan2(-this.dropshipDir.x, -this.dropshipDir.z), 0);
+        if (this.player.diveTrail) this.player.diveTrail.visible = false;
+        if (window.HeroAnim) window.HeroAnim.drive(this.player.thirdPersonMesh, { grounded: true, noGun: true, reload: -1, melee: -1 }, dt);
+      }
+
+      // Cinematic third-person camera behind & above the open Titan Warship hangar bay
+      const camBack = 58;
+      const camUp = 15;
       this.camera.position.set(
-        this.dropship.position.x - this.dropshipDir.x * 22,
-        this.dropship.position.y + 12,
-        this.dropship.position.z - this.dropshipDir.z * 22
+        this.dropship.position.x - this.dropshipDir.x * camBack,
+        this.dropship.position.y + camUp,
+        this.dropship.position.z - this.dropshipDir.z * camBack
       );
-      this.camera.rotation.set(this.player.pitch - 0.35, this.player.yaw, 0, 'YXZ');
+      this.camera.lookAt(
+        this.dropship.position.x + this.dropshipDir.x * 18,
+        this.dropship.position.y - 8,
+        this.dropship.position.z + this.dropshipDir.z * 18
+      );
       this.viewmodelHolder.visible = false;
 
-      if (Math.hypot(this.dropship.position.x, this.dropship.position.z) > 195 && this.matchTime > 4) {
+      if (Math.hypot(this.dropship.position.x, this.dropship.position.z) > 265 && this.matchTime > 11) {
         this.launchFromDropship();
       }
     } else if (!this.isSpectating) {
@@ -4012,15 +4088,17 @@ class GodWarsGame {
     const wep = p.weapons && p.weapons[p.activeSlot];
     const rl = wep && wep.reloading ? Math.max(0, Math.min(1, 1 - wep.reloadTimer / Math.max(0.1, wep._rlTotal || wep.data.reloadTime || 2))) : -1;
     const healing = p.healTimer > 0 && p.healingType;
+    const firingNow = !!(this.isFiring || (p._lastShotAt && (performance.now() - p._lastShotAt) < 380));
     if (window.HeroAnim) {
       window.HeroAnim.drive(m, {
+        heroId: p.heroId,
         grounded: p.onGround || p.ziplining,
-        sprint: p.isSprinting, slide: p.isSliding, crouch: p.isCrouching, ads: p.isADS,
+        sprint: p.isSprinting && !firingNow, slide: p.isSliding, crouch: p.isCrouching, ads: p.isADS,
         knocked: p.knocked, reload: rl,
         heal: healing ? p.healingType : null,
         healT: healing ? Math.max(0, Math.min(1, 1 - p.healTimer / Math.max(0.1, p.healDuration || 1))) : 0,
-        melee: p.meleeTimer > 0 ? 1 - p.meleeTimer / 0.52 : -1,
-        aimPitch: p.pitch, noGun: !!p.holstered, weaponId: wep && wep.id, fired: !!this._tpFired
+        melee: p.meleeTimer > 0 ? 1 - p.meleeTimer / (p._meleeDur || 0.36) : -1,
+        aimPitch: p.pitch, noGun: !!p.holstered, weaponId: wep && wep.id, fired: !!this._tpFired, firing: firingNow
       }, dt);
     }
     this._tpFired = false;
@@ -4185,44 +4263,62 @@ class GodWarsGame {
         p.position.y -= 1.65;
       }
     } else if (p.skydiving) {
-      // 2. 3rd-Person Skydive Gliding Mode with Glowing Dive Trail, Telemetry & Skydive Emote!
+      // 2. Apex Legends-Style 3rd-Person Skydive Gliding Mode (12-16s controllable descent, per-hero pose & plasma trail!)
+      p._skydiveLaunchT = (p._skydiveLaunchT || 0) + dt;
       const lookDir = new THREE.Vector3(-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch)).normalize();
-      const diveSpeed = 35 + Math.max(0, -lookDir.y) * 14;
-      p.position.x += lookDir.x * diveSpeed * dt;
-      p.position.z += lookDir.z * diveSpeed * dt;
-      p.position.y -= (21 + Math.max(0, -lookDir.y) * 10) * dt;
+      const diveFactor = Math.max(0, -lookDir.y); // 0 = level glide, 1 = steep vertical dive
+      const groundY = this.world.getGroundHeight(p.position.x, p.position.z, p.position.y);
+      const altAboveGround = Math.max(0, p.position.y - groundY);
+      const flareK = altAboveGround < 22 ? (1 - altAboveGround / 22) : 0; // smooth Apex landing flare
+
+      const horizSpeed = (24 + diveFactor * 20) * (1 - flareK * 0.45);
+      const fallSpeed = (10.5 + diveFactor * 16.5) * (1 - flareK * 0.42);
+      p.position.x += lookDir.x * horizSpeed * dt;
+      p.position.z += lookDir.z * horizSpeed * dt;
+      p.position.y -= fallSpeed * dt;
+      const airSpeed = Math.hypot(horizSpeed, fallSpeed);
 
       if (p.thirdPersonMesh) {
         p.thirdPersonMesh.visible = true;
         p.thirdPersonMesh.position.copy(p.position);
+        const targetPitch = (0.82 + diveFactor * 0.42) * (1 - flareK * 0.72);
+        const bankRoll = (moveRight || 0) * -0.45;
         if (p.skydiveEmoteTimer > 0) {
           p.skydiveEmoteTimer -= dt;
-          p.thirdPersonMesh.rotation.set(0.75 + p.skydiveEmoteTimer * 5.2, p.yaw + Math.PI + p.skydiveEmoteTimer * 7.5, p.skydiveEmoteTimer * 4.0);
+          p.thirdPersonMesh.rotation.set(targetPitch + p.skydiveEmoteTimer * 5.2, p.yaw + Math.PI + p.skydiveEmoteTimer * 7.5, p.skydiveEmoteTimer * 4.0);
         } else {
-          p.thirdPersonMesh.rotation.set(0.75, p.yaw + Math.PI, 0);
+          p.thirdPersonMesh.rotation.set(targetPitch, p.yaw + Math.PI, bankRoll);
         }
-        if (window.HeroAnim) window.HeroAnim.drive(p.thirdPersonMesh, { skydive: true, grounded: false, noGun: true, reload: -1, melee: -1 }, dt);
+        if (p.diveTrail) {
+          p.diveTrail.visible = flareK < 0.75;
+          const pulse = 0.85 + Math.sin(this.matchTime * 24) * 0.22;
+          p.diveTrail.scale.set(1, (0.75 + diveFactor * 0.65) * pulse, 1);
+        }
+        if (window.HeroAnim) {
+          window.HeroAnim.drive(p.thirdPersonMesh, { heroId: p.heroId, skydive: true, grounded: false, noGun: true, reload: -1, melee: -1 }, dt);
+        }
       }
 
-      // BATCH 6: Live Skydive Altimeter & Airspeed HUD
+      // Live Apex Skydive Altimeter & Airspeed HUD
       const skyHud = document.getElementById('hud-skydive-telemetry');
       if (skyHud) {
         skyHud.classList.remove('hidden');
         const altEl = document.getElementById('sky-alt-val');
         const spdEl = document.getElementById('sky-spd-val');
-        if (altEl) altEl.textContent = `${Math.max(0, Math.round(p.position.y))}m`;
-        if (spdEl) spdEl.textContent = `${Math.round(diveSpeed * 3.8)} km/h`;
+        if (altEl) altEl.textContent = `${Math.max(0, Math.round(altAboveGround))}m`;
+        if (spdEl) spdEl.textContent = `${Math.round(airSpeed * 4.2)} km/h`;
       }
 
-      const groundY = this.world.getGroundHeight(p.position.x, p.position.z, p.position.y);
       if (p.position.y <= groundY) {
         p.position.y = groundY;
         p.skydiving = false;
         p.onGround = true;
         p.velocity.set(0, 0, 0);
+        if (p.diveTrail) p.diveTrail.visible = false;
         if (p.thirdPersonMesh) p.thirdPersonMesh.visible = false;
         if (skyHud) skyHud.classList.add('hidden');
-        window.SFX.playReload();
+        if (window.SFX && window.SFX.playLand) window.SFX.playLand('stone', 0.85);
+        if (window.SFX && window.SFX.playVoice) window.SFX.playVoice('land', { hero: p.heroId });
       }
     } else if (p.finisherTimer <= 0) {
       if (p.thirdPersonMesh) p.thirdPersonMesh.visible = false;
@@ -4515,6 +4611,7 @@ class GodWarsGame {
 
         window.SFX.playGunshot(wep.id, 0, wep.isMythicGold);
         this._tpFired = true;
+        p._lastShotAt = performance.now();
         if (this.activeViewmodel) {
           if (window.ViewAnim) window.ViewAnim.kick(wep); else this.activeViewmodel.position.z += 0.042;
           const mf = this.activeViewmodel.userData.muzzleFlash;

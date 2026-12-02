@@ -1371,5 +1371,42 @@ window.ModelFactory = {
     const shipFallbacks = [...ship.children];
     this.attachBlenderGLB('prop_dropship', ship, null, shipFallbacks);
     return ship;
+  },
+
+  createTitanWarshipModel() {
+    const ship = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x1a1026, metalness: 0.78, roughness: 0.34 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd99b32, metalness: 0.92, roughness: 0.24 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xc066ff, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false });
+
+    // Minimal fallback while GLB loads
+    const fbHull = new THREE.Mesh(new THREE.BoxGeometry(24, 12, 76), hullMat);
+    const fbWings = new THREE.Mesh(new THREE.BoxGeometry(68, 2.2, 18), goldMat);
+    fbWings.position.set(0, -1, -8);
+    ship.add(fbHull, fbWings);
+    const fallbacks = [fbHull, fbWings];
+
+    // Load colossal Blender Thanos-style Titan Warship (ship_titan.glb: nose +Z, rear hangar -Z)
+    const glbRoot = new THREE.Group();
+    glbRoot.scale.setScalar(0.56);
+    ship.add(glbRoot);
+    this.attachBlenderGLB('ship_titan', glbRoot, null, fallbacks);
+
+    // Animated violet plasma thruster cones behind the 6 rear nacelles
+    const plumeGeo = new THREE.ConeGeometry(2.4, 15, 10, 1, true);
+    plumeGeo.rotateX(-Math.PI / 2);
+    const plumeOffsets = [
+      [-15.1, -1.7, -45.5], [15.1, -1.7, -45.5],
+      [-22.4, -2.2, -43.0], [22.4, -2.2, -43.0],
+      [-7.0, 6.2, -44.2],   [7.0, 6.2, -44.2]
+    ];
+    ship.userData.plumes = [];
+    plumeOffsets.forEach(([px, py, pz]) => {
+      const plume = new THREE.Mesh(plumeGeo, glowMat);
+      plume.position.set(px, py, pz);
+      ship.add(plume);
+      ship.userData.plumes.push(plume);
+    });
+    return ship;
   }
 };
