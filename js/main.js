@@ -1433,7 +1433,11 @@ class GodWarsGame {
     this.scene.add(this.camera);
 
     this.world = new window.AsgardWorld(this.scene);
-    this.world.build();
+    try {
+      this.world.build();
+    } catch (e) {
+      console.error('World build error:', e);
+    }
     if (window.StaticBatcher) {
       try { window.StaticBatcher.batch(this.scene, this.world); } catch (e) { console.warn('StaticBatcher failed', e); }
       const batchWorld = this.world;
@@ -1673,7 +1677,10 @@ class GodWarsGame {
 
     this.syncMobileHUDVisibility();
     document.body.classList.toggle('mobile-mode', this.forceMobileUI);
-    if (loadOverlay) setTimeout(() => loadOverlay.classList.add('hidden'), 280);
+    if (loadOverlay) {
+      if (loadFill) loadFill.style.width = '100%';
+      setTimeout(() => loadOverlay.classList.add('hidden'), 240);
+    }
     this.matchActive = true;
     this.matchTime = 0;
 
@@ -1682,21 +1689,6 @@ class GodWarsGame {
     } else {
       const canvas = document.getElementById('game-canvas');
       window.gwSafePointerLock(canvas);
-    }
-
-    // Brief Apex-style Asset Loading Gate so Titan Warship & Modular Buildings finish mounting before drop
-    const mlOverlay = document.getElementById('match-loading-overlay');
-    const mlFill = document.getElementById('ml-bar-fill');
-    const mlTxt = document.getElementById('ml-status-text');
-    if (mlOverlay && !isFiringRange) {
-      mlOverlay.classList.remove('hidden');
-      if (mlFill) mlFill.style.width = '40%';
-      if (mlTxt) mlTxt.textContent = 'DEPLOYING TITAN WARSHIP & ASGARD POI ARCHITECTURE…';
-      setTimeout(() => { if (mlFill) mlFill.style.width = '85%'; }, 220);
-      setTimeout(() => {
-        if (mlFill) mlFill.style.width = '100%';
-        mlOverlay.classList.add('hidden');
-      }, 650);
     }
 
     if (window.SFX) {

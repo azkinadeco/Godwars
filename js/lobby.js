@@ -415,6 +415,7 @@
     this.lv4BuildLoadout();
     this.lv4BuildMap();
     this.lv4BuildSettings();
+    this.lv4InitPWAInstall();
     this.lv4RefreshHero();
 
     // stage: go back to heroes when leaving the loadout weapon preview
@@ -452,6 +453,96 @@
       });
     }
     document.body.dataset.lobbyTab = 'tab-play';
+  };
+
+  // ------------------------------------------------------------- PWA INSTALL (iPhone & Desktop Offline HD App)
+  P.lv4InitPWAInstall = function () {
+    const btn = $('btn-install-app');
+    const modal = $('pwa-install-modal');
+    if (!btn || !modal) return;
+
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    let deferredPrompt = null;
+
+    if (isStandalone) {
+      btn.classList.add('hidden');
+      // Already running as installed app -> allow highest quality smoothly
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      btn.classList.remove('hidden');
+      const nativeBtn = $('btn-pwa-native-install');
+      if (nativeBtn) nativeBtn.classList.remove('hidden');
+    });
+
+    window.addEventListener('appinstalled', () => {
+      btn.classList.add('hidden');
+      modal.classList.add('hidden');
+    });
+
+    const iosSteps = $('pwa-ios-steps');
+    if (iosSteps && isIOS) iosSteps.classList.remove('hidden');
+
+    btn.addEventListener('click', () => {
+      modal.classList.remove('hidden');
+      if (iosSteps) iosSteps.classList.toggle('hidden', !isIOS && !!deferredPrompt);
+    });
+
+    const closeBtn = $('btn-pwa-close');
+    if (closeBtn) closeBtn.addEventListener('click', () => modal.classList.add('hidden'));
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+
+    const nativeBtn = $('btn-pwa-native-install');
+    if (nativeBtn) {
+      nativeBtn.addEventListener('click', async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        try { await deferredPrompt.userChoice; } catch {}
+        deferredPrompt = null;
+        nativeBtn.classList.add('hidden');
+      });
+    }
+
+    const cacheBtn = $('btn-pwa-cache-hd');
+    const statusEl = $('pwa-cache-status');
+    const pctEl = $('pwa-cache-pct');
+    const fillEl = $('pwa-cache-fill');
+    if (navigator.serviceWorker) {
+      navigator.serviceWorker.addEventListener('message', (ev) => {
+        const d = ev.data || {};
+        if (d.type === 'CACHE_PROGRESS') {
+          const pct = Math.round((d.done / Math.max(1, d.total)) * 100);
+          if (statusEl) statusEl.textContent = `Downloading HD Assets (${d.done}/${d.total})…`;
+          if (pctEl) pctEl.textContent = `${pct}%`;
+          if (fillEl) fillEl.style.width = `${pct}%`;
+        } else if (d.type === 'CACHE_COMPLETE') {
+          if (statusEl) statusEl.textContent = 'All HD 3D Models & Voices Cached Offline!';
+          if (pctEl) pctEl.textContent = '100%';
+          if (fillEl) fillEl.style.width = '100%';
+          if (cacheBtn) cacheBtn.textContent = 'HD ASSETS READY OFFLINE';
+        }
+      });
+    }
+    if (cacheBtn) {
+      cacheBtn.addEventListener('click', async () => {
+        if (!('serviceWorker' in navigator)) {
+          if (statusEl) statusEl.textContent = 'Open via HTTPS or localhost to cache offline.';
+          return;
+        }
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          if (reg.active) {
+            if (statusEl) statusEl.textContent = 'Starting offline HD asset download…';
+            reg.active.postMessage({ type: 'CACHE_ALL_ASSETS' });
+          }
+        } catch (err) {
+          if (statusEl) statusEl.textContent = 'Offline cache unavailable in this browser mode.';
+        }
+      });
+    }
   };
 
   // ------------------------------------------------------------- LEGENDS

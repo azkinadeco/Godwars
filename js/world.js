@@ -545,6 +545,8 @@ class AsgardWorld {
       if (lvl > 0) this.addSolidWall(cx + width * 0.2, baseY, cz - depth * 0.15, 2.0, 1.25, 1.6, M.darkSteel, true);
     }
 
+    const roofY = floorCount * fh;
+
     // ---- Attach Apex Legends-Style Blender Modular Architectural Shell (zero auto-AABB collider -> 100% open doors/windows!)
     if (window.ModelFactory && window.ModelFactory.attachBlenderGLB) {
       let archId = 'bldg_valhalla_pavilion';
@@ -560,7 +562,6 @@ class AsgardWorld {
     }
 
     // ---- roof: parapet with trim coping, plant boxes / vents as cover
-    const roofY = floorCount * fh;
     const pT = 0.35, pH = 1.1;
     this.addSolidWall(cx, roofY, z1 - pT / 2, width, pH, pT, wallMat);
     this.addSolidWall(cx, roofY, z0 + pT / 2, width, pH, pT, wallMat);
