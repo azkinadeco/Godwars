@@ -34,6 +34,11 @@ class AIContender {
     this.reviveProgress = 0;
     this.inDropship = !isDummy;
     this.skydiving = false;
+    this.chuteDeployed = false;
+    this.unarmed = !isDummy && !(game && (game.isClassicMode || game.isFiringRange));
+    this.holstered = this.unarmed;
+    this._groundUnarmedTime = 0;
+    this._meleeTimer = 0;
     this.kills = 0;
     this.damageDealt = 0;
     this.ultCharge = 35;
@@ -49,7 +54,7 @@ class AIContender {
       0,
       poi.z + Math.sin(angle) * dist
     );
-    this.dropDelay = isAlly ? 1.2 : (0.8 + ((this.teamId % 10) / 10) * 6.5);
+    this.dropDelay = isAlly ? 1.5 : (2.2 + ((this.teamId % 10) / 10) * 6.5);
 
     const dropH = (window.GODWARS_DATA.MATCH_CONFIG && window.GODWARS_DATA.MATCH_CONFIG.dropshipHeight) || 215;
     this.position = new THREE.Vector3(this.dropTarget.x, isDummy ? 0 : dropH, this.dropTarget.z);
@@ -80,6 +85,25 @@ class AIContender {
     this.diveTrail.position.set(0, 4.2, 0);
     this.diveTrail.visible = false;
     this.mesh.add(this.diveTrail);
+
+    // Lightweight 3D Divine God-Wings + Halo Canopy for PUBG-style slow mythological descent
+    const wings = new THREE.Group();
+    const wMat = new THREE.MeshBasicMaterial({ color: isAlly ? 0x38bdf8 : hData.hexColor, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
+    const gMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
+    const leftWing = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.06), wMat);
+    leftWing.position.set(-1.3, 1.55, -0.35);
+    leftWing.rotation.z = 0.28;
+    const rightWing = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.06), wMat);
+    rightWing.position.set(1.3, 1.55, -0.35);
+    rightWing.rotation.z = -0.28;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.06, 6, 18), gMat);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, 2.55, 0);
+    wings.add(leftWing, rightWing, halo);
+    wings.userData = { leftWing, rightWing, halo };
+    wings.visible = false;
+    this.mesh.add(wings);
+    this.divineWings = wings;
 
     this.game.scene.add(this.mesh);
   }
@@ -185,26 +209,77 @@ class AIContender {
         );
       }
 
+      const groundY = this.game.world.getGroundHeight(this.position.x, this.position.z, this.position.y);
+      const heightAbove = this.position.y - groundY;
+
+      // Auto-deploy Divine God-Wings below 68m just like the player so everyone glides down slowly together!
+      if (!this.chuteDeployed && heightAbove <= 68) {
+        this.chuteDeployed = true;
+      }
+      if (this.divineWings) {
+        this.divineWings.visible = this.chuteDeployed;
+        if (this.chuteDeployed) {
+          const flap = Math.sin(performance.now() * 0.007 + this.id) * 0.16;
+          this.divineWings.userData.leftWing.rotation.z = 0.28 + flap;
+          this.divineWings.userData.rightWing.rotation.z = -0.28 - flap;
+          this.divineWings.userData.halo.rotation.z += dt * 1.4;
+        }
+      }
+      if (this.diveTrail) this.diveTrail.visible = !this.chuteDeployed;
+
       const toDrop = this.dropTarget.clone().sub(this.position);
       toDrop.y = 0;
+      const horizSpeed = this.chuteDeployed ? 12.5 : 26.0;
       if (toDrop.length() > 2) {
         toDrop.normalize();
-        this.position.x += toDrop.x * 28 * dt;
-        this.position.z += toDrop.z * 28 * dt;
+        this.position.x += toDrop.x * horizSpeed * dt;
+        this.position.z += toDrop.z * horizSpeed * dt;
         this.mesh.rotation.y = Math.atan2(toDrop.x, toDrop.z);
       }
-      this.position.y -= 24 * dt;
-      const groundY = this.game.world.getGroundHeight(this.position.x, this.position.z, this.position.y);
+      const fallSpeed = this.chuteDeployed ? 6.4 : 22.0;
+      this.position.y -= fallSpeed * dt;
       if (this.position.y <= groundY) {
         this.position.y = groundY;
         this.skydiving = false;
+        this.chuteDeployed = false;
         if (this.diveTrail) this.diveTrail.visible = false;
+        if (this.divineWings) this.divineWings.visible = false;
       }
       this.mesh.position.copy(this.position);
       return;
     }
 
     if (this.diveTrail && this.diveTrail.visible) this.diveTrail.visible = false;
+    if (this.divineWings && this.divineWings.visible) this.divineWings.visible = false;
+    if (this._meleeTimer > 0) this._meleeTimer = Math.max(0, this._meleeTimer - dt);
+
+    // Survival Hot-Drop: Bots stay unarmed (melee-only) until they physically loot a weapon on the map!
+    if (this.unarmed) {
+      this._groundUnarmedTime = (this._groundUnarmedTime || 0) + dt;
+      const lootTarget = this.findNearestWeaponLoot();
+      if (lootTarget) {
+        this.moveTarget.set(lootTarget.x, 0, lootTarget.z);
+        const dLoot = Math.hypot(this.position.x - lootTarget.x, this.position.z - lootTarget.z);
+        if (dLoot < 3.4) {
+          this.unarmed = false;
+          this.holstered = false;
+          if (lootTarget.weaponId && window.GODWARS_DATA.WEAPONS[lootTarget.weaponId]) {
+            this.weaponId = lootTarget.weaponId;
+          }
+          if (lootTarget.kind === 'ground' && lootTarget.ref) {
+            lootTarget.ref.taken = true;
+            if (lootTarget.ref.mesh) lootTarget.ref.mesh.visible = false;
+          } else if (lootTarget.kind === 'bin' && lootTarget.ref) {
+            lootTarget.ref.emptied = true;
+            if (lootTarget.ref.lid) lootTarget.ref.lid.rotation.x = -1.15;
+          }
+        }
+      } else if (this._groundUnarmedTime > 20) {
+        this.unarmed = false;
+        this.holstered = false;
+        this.weaponId = (this.id % 2 === 0) ? 'uzi' : 'magnum';
+      }
+    }
 
     // 2. Check Ragnarok Storm Ring Damage (skipped in Classic 10v10 TDM!)
     const distToRingCenter = this.game.isClassicMode ? 0 : Math.hypot(
@@ -336,7 +411,7 @@ class AIContender {
     }
 
     let moveVec = new THREE.Vector3();
-    if (this.currentEnemy && distToRingCenter <= this.game.ringRadius * 0.95) {
+    if (!this.unarmed && this.currentEnemy && distToRingCenter <= this.game.ringRadius * 0.95) {
       const toEnemy = this.currentEnemy.position.clone().sub(this.position);
       const dist = toEnemy.length();
       toEnemy.y = 0;
@@ -395,7 +470,15 @@ class AIContender {
       const targetCenter = this.currentEnemy.position.clone().add(new THREE.Vector3(0, 1.25, 0));
       const dist = eyeOrigin.distanceTo(targetCenter);
 
-      if (dist <= 70 && this.hasLineOfSight(eyeOrigin, targetCenter)) {
+      if (this.unarmed) {
+        // Unarmed Survival hot-drop: melee punch only if enemy is within 3.2m!
+        this.fireTimer -= dt;
+        if (dist <= 3.2 && this.fireTimer <= 0) {
+          this.fireTimer = 0.72;
+          this._meleeTimer = 0.36;
+          this.game.combat.applyDamage(this, this.currentEnemy, 26, 'Divine Melee');
+        }
+      } else if (dist <= 70 && this.hasLineOfSight(eyeOrigin, targetCenter)) {
         this.fireTimer -= dt;
         const wData = window.GODWARS_DATA.WEAPONS[this.weaponId] || window.GODWARS_DATA.WEAPONS.m4a1;
         const fireInterval = Math.max(0.14, (60 / wData.rpm) * 1.8);
@@ -523,6 +606,34 @@ class AIContender {
         if (d < bestD) {
           bestD = d;
           best = t;
+        }
+      }
+    }
+    return best;
+  }
+
+  findNearestWeaponLoot() {
+    const world = this.game && this.game.world;
+    if (!world) return null;
+    let best = null;
+    let bestD = 95;
+    if (world.groundLoot) {
+      for (const gl of world.groundLoot) {
+        if (!gl || gl.taken || gl.type !== 'weapon') continue;
+        const d = Math.hypot(this.position.x - gl.x, this.position.z - gl.z);
+        if (d < bestD) {
+          bestD = d;
+          best = { kind: 'ground', x: gl.x, z: gl.z, weaponId: gl.weaponId, ref: gl };
+        }
+      }
+    }
+    if (world.supplyBins) {
+      for (const bin of world.supplyBins) {
+        if (!bin || bin.emptied) continue;
+        const d = Math.hypot(this.position.x - bin.x, this.position.z - bin.z);
+        if (d < bestD) {
+          bestD = d;
+          best = { kind: 'bin', x: bin.x, z: bin.z, weaponId: bin.loot && bin.loot.weaponId, ref: bin };
         }
       }
     }

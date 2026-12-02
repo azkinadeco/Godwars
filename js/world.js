@@ -180,15 +180,17 @@ class AsgardWorld {
         window.ModelFactory.attachBlenderGLB('prop_jumppad', group, null, [base]);
       }
       this.scene.add(group);
-      this.jumpPads.push({ x: jx, z: jz, y: 0, ring, mesh: group });
+      this.jumpPads.push({ x: jx, z: jz, y: 0, radius: 2.6, ring, mesh: group });
     });
 
-    // Open all doors in Classic 10v10 for instant flow
+    // Open all doors in Classic 5v5 for instant flow
     this.doors.forEach((d) => {
       d.open = true;
-      d.collider.active = false;
-      if (d.axis === 'X') d.mesh.position.x = d.closedX + d.width * 0.88;
-      else d.mesh.position.z = d.closedZ + d.width * 0.88;
+      if (d.collider) d.collider.active = false;
+      if (d.mesh) {
+        if (d.axis === 'X') d.mesh.position.x = d.closedX + d.width * 0.88;
+        else d.mesh.position.z = d.closedZ + d.width * 0.88;
+      }
     });
   }
 

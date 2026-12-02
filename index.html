@@ -71,6 +71,10 @@
       </nav>
 
       <div class="lv4-top-right">
+        <button id="btn-download-update" class="lv4-install-btn" style="background:linear-gradient(135deg,#0284c7,#0369a1);border-color:#38bdf8;" title="Download latest game update & 3D assets directly to device storage for zero-lag gameplay" aria-label="Download Latest Update">
+          <svg class="lv4-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          <span>UPDATE PACK</span>
+        </button>
         <button id="btn-install-app" class="lv4-install-btn" title="Install God Wars on iPhone or Desktop for instant HD offline play" aria-label="Install App">
           <svg class="lv4-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
           <span>INSTALL APP</span>
@@ -684,14 +688,16 @@
       </div>
       <div class="pwa-cache-box">
         <div class="pwa-cache-row">
-          <span id="pwa-cache-status">Offline HD Assets: Ready to Download</span>
+          <span id="pwa-cache-status">Device Storage Pack: Ready to Download</span>
           <b id="pwa-cache-pct">0%</b>
         </div>
         <div class="pwa-cache-bar"><div id="pwa-cache-fill"></div></div>
+        <div id="pwa-storage-info" style="font-size:11px;color:#94a3b8;margin-top:6px;">Saves all latest 3D models, maps &amp; scripts to your phone's local storage for zero-lag 60 FPS play.</div>
       </div>
       <div class="pwa-actions">
         <button id="btn-pwa-native-install" class="btn-apex-ready hidden">INSTALL TO DEVICE</button>
-        <button id="btn-pwa-cache-hd" class="btn-apex-play">DOWNLOAD HD ASSETS OFFLINE</button>
+        <button id="btn-pwa-cache-hd" class="btn-apex-play">DOWNLOAD LATEST UPDATE</button>
+        <button id="btn-pwa-reload" class="btn-apex-ready hidden">APPLY &amp; RELOAD</button>
         <button id="btn-pwa-close" class="btn-apex-secondary">CLOSE</button>
       </div>
     </div>
@@ -755,18 +761,18 @@
   <!-- Local Three.js Engine + GLTFLoader (Blender GLB Assets) + Modular Game Scripts -->
   <script src="js/vendor/three.min.js"></script>
   <script src="js/vendor/GLTFLoader.js"></script>
-  <script src="js/data.js?v=20261126a"></script>
-  <script src="js/audio.js?v=20261126a"></script>
-  <script src="js/models.js?v=20261126a"></script>
-  <script src="js/anim.js?v=20261126a"></script>
-  <script src="js/world.js?v=20261126a"></script>
-  <script src="js/post.js?v=20261126a"></script>
-  <script src="js/batcher.js?v=20261126a"></script>
-  <script src="js/combat.js?v=20261126a"></script>
-  <script src="js/ai.js?v=20261126a"></script>
-  <script src="js/net.js?v=20261126a"></script>
-  <script src="js/main.js?v=20261126a"></script>
-  <script src="js/lobby.js?v=20261126a"></script>
+  <script src="js/data.js?v=20261202c"></script>
+  <script src="js/audio.js?v=20261202c"></script>
+  <script src="js/models.js?v=20261202c"></script>
+  <script src="js/anim.js?v=20261202c"></script>
+  <script src="js/world.js?v=20261202c"></script>
+  <script src="js/post.js?v=20261202c"></script>
+  <script src="js/batcher.js?v=20261202c"></script>
+  <script src="js/combat.js?v=20261202c"></script>
+  <script src="js/ai.js?v=20261202c"></script>
+  <script src="js/net.js?v=20261202c"></script>
+  <script src="js/main.js?v=20261202c"></script>
+  <script src="js/lobby.js?v=20261202c"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

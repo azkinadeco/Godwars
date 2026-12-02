@@ -323,7 +323,7 @@
     const r = oStart.apply(this, arguments);
     try {
       this.applyQualityPreset();
-      if (instantGroundDrop && !isFiringRange) this.lv4ApplyDropZone();
+      if (instantGroundDrop && !isFiringRange && !this.isClassicMode) this.lv4ApplyDropZone();
     } catch (e) { console.warn('lobby v4 match start', e); }
     return r;
   };
@@ -523,68 +523,138 @@
       });
     }
 
+    const updateTopBtn = $('btn-download-update');
     const cacheBtn = $('btn-pwa-cache-hd');
+    const reloadBtn = $('btn-pwa-reload');
     const statusEl = $('pwa-cache-status');
     const pctEl = $('pwa-cache-pct');
     const fillEl = $('pwa-cache-fill');
+    const storageInfoEl = $('pwa-storage-info');
+
+    const refreshStorageEstimate = async () => {
+      if (!storageInfoEl) return;
+      try {
+        let persisted = false;
+        if (navigator.storage && navigator.storage.persisted) persisted = await navigator.storage.persisted();
+        if (navigator.storage && navigator.storage.estimate) {
+          const est = await navigator.storage.estimate();
+          const usedMB = ((est.usage || 0) / (1024 * 1024)).toFixed(1);
+          const quotaMB = Math.round((est.quota || 0) / (1024 * 1024));
+          storageInfoEl.textContent = `Phone Local Storage: ${usedMB} MB saved${quotaMB ? ` / ${quotaMB} MB available` : ''}${persisted ? ' · Persistent Lock ON' : ''}`;
+        }
+      } catch {}
+    };
+
+    const runForceUpdateDownload = async () => {
+      if (cacheBtn) { cacheBtn.disabled = true; cacheBtn.textContent = 'DOWNLOADING UPDATE…'; }
+      if (reloadBtn) reloadBtn.classList.add('hidden');
+      if (statusEl) statusEl.textContent = 'Requesting persistent phone storage…';
+      if (pctEl) pctEl.textContent = '0%';
+      if (fillEl) fillEl.style.width = '0%';
+
+      try {
+        if (navigator.storage && navigator.storage.persist) await navigator.storage.persist();
+      } catch {}
+
+      if ('serviceWorker' in navigator) {
+        try {
+          let reg = await navigator.serviceWorker.getRegistration();
+          if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
+          else await reg.update().catch(() => {});
+          reg = await navigator.serviceWorker.ready;
+          if (reg && reg.active) {
+            if (statusEl) statusEl.textContent = 'Downloading latest update to phone storage…';
+            reg.active.postMessage({ type: 'FORCE_DOWNLOAD_UPDATE' });
+            return;
+          }
+        } catch {}
+      }
+
+      // Direct Cache API fallback into device storage if Service Worker is unavailable
+      if ('caches' in window) {
+        try {
+          const urls = [
+            './', './index.html', './css/style.css',
+            './js/data.js', './js/audio.js', './js/models.js', './js/anim.js',
+            './js/world.js', './js/combat.js', './js/ai.js', './js/main.js', './js/lobby.js',
+            'assets/models/map_classic_arena.glb', 'assets/models/ship_titan.glb',
+            'assets/models/bldg_valhalla_pavilion.glb', 'assets/models/bldg_forge_foundry.glb',
+            'assets/models/bldg_skydocks_hangar.glb', 'assets/models/bldg_helheim_bastion.glb',
+            'assets/models/hero_thor.glb', 'assets/models/hero_loki.glb', 'assets/models/hero_hades.glb',
+            'assets/models/hero_zeus.glb', 'assets/models/hero_hela.glb', 'assets/models/hero_valkyrie.glb'
+          ];
+          const oldKeys = await caches.keys();
+          await Promise.all(oldKeys.filter(k => k !== 'godwars-asgard-v15').map(k => caches.delete(k)));
+          const c = await caches.open('godwars-asgard-v15');
+          let done = 0;
+          let bytes = 0;
+          for (const u of urls) {
+            try {
+              const res = await fetch(u, { cache: 'reload' });
+              if (res && res.ok) {
+                const blob = await res.clone().blob();
+                bytes += blob.size || 0;
+                await c.put(u, res);
+              }
+            } catch {}
+            done++;
+            const pct = Math.round((done / urls.length) * 100);
+            const mb = (bytes / (1024 * 1024)).toFixed(1);
+            if (statusEl) statusEl.textContent = `Saving to Phone Storage (${done}/${urls.length} · ${mb} MB)…`;
+            if (pctEl) pctEl.textContent = `${pct}%`;
+            if (fillEl) fillEl.style.width = `${pct}%`;
+          }
+          const mb = (bytes / (1024 * 1024)).toFixed(1);
+          if (statusEl) statusEl.textContent = `Latest Update Saved (${mb} MB on Device Storage)!`;
+          if (cacheBtn) { cacheBtn.disabled = false; cacheBtn.textContent = 'CHECK / RE-DOWNLOAD UPDATE'; }
+          if (reloadBtn) reloadBtn.classList.remove('hidden');
+          refreshStorageEstimate();
+          return;
+        } catch {}
+      }
+      if (cacheBtn) { cacheBtn.disabled = false; cacheBtn.textContent = 'DOWNLOAD LATEST UPDATE'; }
+      if (statusEl) statusEl.textContent = 'Open via HTTPS to save offline assets to phone storage.';
+    };
+
     if (navigator.serviceWorker) {
       navigator.serviceWorker.addEventListener('message', (ev) => {
         const d = ev.data || {};
         if (d.type === 'CACHE_PROGRESS') {
           const pct = Math.round((d.done / Math.max(1, d.total)) * 100);
-          if (statusEl) statusEl.textContent = `Downloading HD Assets (${d.done}/${d.total})…`;
+          const mb = ((d.bytes || 0) / (1024 * 1024)).toFixed(1);
+          if (statusEl) statusEl.textContent = `Saving to Phone Storage (${d.done}/${d.total} · ${mb} MB)…`;
           if (pctEl) pctEl.textContent = `${pct}%`;
           if (fillEl) fillEl.style.width = `${pct}%`;
         } else if (d.type === 'CACHE_COMPLETE') {
-          if (statusEl) statusEl.textContent = 'All HD 3D Models & Voices Cached Offline!';
+          const mb = ((d.bytes || 0) / (1024 * 1024)).toFixed(1);
+          if (statusEl) statusEl.textContent = `Update Complete! ${mb} MB Saved to Phone Storage.`;
           if (pctEl) pctEl.textContent = '100%';
           if (fillEl) fillEl.style.width = '100%';
-          if (cacheBtn) cacheBtn.textContent = 'HD ASSETS READY OFFLINE';
+          if (cacheBtn) { cacheBtn.disabled = false; cacheBtn.textContent = 'UPDATE READY · RE-CHECK'; }
+          if (reloadBtn) reloadBtn.classList.remove('hidden');
+          refreshStorageEstimate();
         }
+      });
+    }
+
+    if (updateTopBtn) {
+      updateTopBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        syncInstallUI();
+        refreshStorageEstimate();
+        modal.classList.remove('hidden');
+        runForceUpdateDownload();
       });
     }
     if (cacheBtn) {
-      cacheBtn.addEventListener('click', async () => {
-        if ('serviceWorker' in navigator) {
-          try {
-            let reg = await navigator.serviceWorker.getRegistration();
-            if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
-            reg = await navigator.serviceWorker.ready;
-            if (reg && reg.active) {
-              if (statusEl) statusEl.textContent = 'Starting offline HD asset download…';
-              reg.active.postMessage({ type: 'CACHE_ALL_ASSETS' });
-              return;
-            }
-          } catch {}
-        }
-        // Fallback: direct Cache API download even if SW is still activating
-        if ('caches' in window) {
-          try {
-            const urls = [
-              'assets/models/ship_titan.glb', 'assets/models/bldg_valhalla_pavilion.glb',
-              'assets/models/bldg_forge_foundry.glb', 'assets/models/bldg_skydocks_hangar.glb',
-              'assets/models/bldg_helheim_bastion.glb', 'assets/models/hero_thor.glb',
-              'assets/models/hero_loki.glb', 'assets/models/hero_hades.glb',
-              'assets/models/hero_zeus.glb', 'assets/models/hero_hela.glb', 'assets/models/hero_valkyrie.glb'
-            ];
-            const c = await caches.open('godwars-asgard-v12');
-            let done = 0;
-            for (const u of urls) {
-              try { await c.add(u); } catch {}
-              done++;
-              const pct = Math.round((done / urls.length) * 100);
-              if (statusEl) statusEl.textContent = `Caching HD Assets (${done}/${urls.length})…`;
-              if (pctEl) pctEl.textContent = `${pct}%`;
-              if (fillEl) fillEl.style.width = `${pct}%`;
-            }
-            if (statusEl) statusEl.textContent = 'All Core HD Assets Cached Offline!';
-            cacheBtn.textContent = 'HD ASSETS READY OFFLINE';
-            return;
-          } catch {}
-        }
-        if (statusEl) statusEl.textContent = 'Open via HTTPS to enable offline caching.';
+      cacheBtn.addEventListener('click', runForceUpdateDownload);
+    }
+    if (reloadBtn) {
+      reloadBtn.addEventListener('click', () => {
+        window.location.reload();
       });
     }
+    refreshStorageEstimate();
   };
 
   // ------------------------------------------------------------- LEGENDS

@@ -1420,6 +1420,10 @@ class GodWarsGame {
     if (loadOverlay) {
       loadOverlay.classList.remove('hidden');
       if (loadFill) loadFill.style.width = '75%';
+      clearTimeout(this._loadFailsafeTimer);
+      this._loadFailsafeTimer = setTimeout(() => {
+        loadOverlay.classList.add('hidden');
+      }, 2200);
     }
     window.SFX.fadeOutLobbyMusic(1100);
     this.isFiringRange = isFiringRange;
@@ -1500,7 +1504,7 @@ class GodWarsGame {
         this.isClassicMode ? 27 : instantGroundDrop ? 42 : isFiringRange ? 26 : -175
       ),
       velocity: new THREE.Vector3(),
-      yaw: instantGroundDrop ? Math.atan2(22, 42) : 0,
+      yaw: this.isClassicMode ? 0 : instantGroundDrop ? Math.atan2(22, 42) : 0,
       pitch: 0,
       onGround: false,
       isSprinting: false,
@@ -2642,6 +2646,13 @@ class GodWarsGame {
     p.weapons.forEach((w, i) => {
       const sil = document.getElementById(`hud-wep-sil-${i}`);
       if (!sil || !w || !w.data) return;
+      if (p.unarmed) {
+        if (sil.dataset.k !== 'unarmed') {
+          sil.dataset.k = 'unarmed';
+          sil.innerHTML = '';
+        }
+        return;
+      }
       const key = `${w.data.id}${w.isMythicGold ? 'g' : ''}`;
       if (sil.dataset.k !== key) {
         sil.dataset.k = key;
@@ -3125,18 +3136,24 @@ class GodWarsGame {
     const tier = D.EVO_TIERS[p.shieldTier] || D.EVO_TIERS[2];
     let html = `<div class="iv-vitals"><span style="color:${tier.color}">${this.lootIcon('armor')}</span><b style="color:${tier.color}">${tier.name}</b><em>${Math.ceil(p.shield)}/${p.maxShield} · HP ${Math.ceil(p.hp)}/${p.maxHp}</em></div>`;
     html += `<div class="iv-sec">WEAPONS</div>`;
-    p.weapons.forEach((w, idx) => {
-      const mode = (w.data.modes || ['AUTO'])[w.fireModeIndex || 0];
-      const col = w.isMythicGold ? '#fde047' : w.data.color;
-      html += `<button class="iv-wep ${idx === p.activeSlot ? 'on' : ''}" data-slot="${idx}" style="--c:${col}">
-        <span class="iv-wep-sil">${this.weaponSilhouette(w.data)}</span>
-        <span class="iv-wep-txt"><b>${idx + 1} · ${w.data.baseName}</b><small>${mode} · ${w.mag}/${w.reserve}</small></span>
-        <span class="iv-atts">${['barrel', 'mag', 'optic', 'hopup'].map(cat => {
-          const tInfo = attCfg[cat].tiers[w.attachments[cat] || 0];
-          return `<i title="${cat}: ${tInfo.name}" style="color:${tInfo.color}">${attIco[cat]}</i>`;
-        }).join('')}</span>
-      </button>`;
-    });
+    if (p.unarmed) {
+      html += `<div class="iv-wep" style="--c:#fbbf24;opacity:0.85;cursor:default">
+        <span class="iv-wep-txt"><b>MELEE ONLY (UNARMED)</b><small>Loot a weapon on the map to arm your slots</small></span>
+      </div>`;
+    } else {
+      p.weapons.forEach((w, idx) => {
+        const mode = (w.data.modes || ['AUTO'])[w.fireModeIndex || 0];
+        const col = w.isMythicGold ? '#fde047' : w.data.color;
+        html += `<button class="iv-wep ${idx === p.activeSlot ? 'on' : ''}" data-slot="${idx}" style="--c:${col}">
+          <span class="iv-wep-sil">${this.weaponSilhouette(w.data)}</span>
+          <span class="iv-wep-txt"><b>${idx + 1} · ${w.data.baseName}</b><small>${mode} · ${w.mag}/${w.reserve}</small></span>
+          <span class="iv-atts">${['barrel', 'mag', 'optic', 'hopup'].map(cat => {
+            const tInfo = attCfg[cat].tiers[w.attachments[cat] || 0];
+            return `<i title="${cat}: ${tInfo.name}" style="color:${tInfo.color}">${attIco[cat]}</i>`;
+          }).join('')}</span>
+        </button>`;
+      });
+    }
     html += `<div class="iv-sec">HEALS <small>tap to use</small></div><div class="iv-grid">`;
     ['shield_cell', 'shield_battery', 'syringe', 'medkit', 'phoenix_kit'].forEach(k => {
       const h = D.HEAL_ITEMS[k];
@@ -4035,7 +4052,7 @@ class GodWarsGame {
     this.matchTime += dt;
     this.updateDropship(dt);
 
-    if (!this.isFiringRange) {
+    if (!this.isFiringRange && !this.isClassicMode) {
       this.carePackageTimer -= dt;
       if (this.carePackageTimer <= 0 && this.world.carePackages.length < 4) {
         this.carePackageTimer = window.GODWARS_DATA.MATCH_CONFIG.carePackageInterval;
@@ -4058,9 +4075,9 @@ class GodWarsGame {
     this.bots.forEach(bot => bot.update(dt, this.matchTime));
     if (window.HeroAnim) window.HeroAnim.updateActors(this, dt); // procedural bodies, vocals, death falls
     this.combat.update(dt);
-    if (!this.isFiringRange) {
+    if (!this.isFiringRange && !this.isClassicMode) {
       this.updateStormRing(dt);
-    } else {
+    } else if (this.isFiringRange) {
       this.world.updateRingVisual(0, 0, this.world.islandRadius, this.matchTime, dt);
     }
     // P0-3: Follow Player with Tight Directional Sun Shadow Camera for Crisp Shadows Everywhere!
@@ -4959,8 +4976,9 @@ class GodWarsGame {
       if (el) el.textContent = val;
     };
 
+    const totalCap = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32);
     setTxt('hud-squads-count', this.isFiringRange ? '1' : `${livingTeams.size}`);
-    setTxt('hud-alive-count', this.isOnline && window.NET ? `${window.NET.remotes.size + 1} ONLINE` : this.isFiringRange ? 'TRAINING' : `${totalAlive}/16`);
+    setTxt('hud-alive-count', this.isOnline && window.NET ? `${window.NET.remotes.size + 1} ONLINE` : this.isFiringRange ? 'TRAINING' : `${totalAlive}/${totalCap}`);
     setTxt('hud-kills-count', p.kills);
     setTxt('hud-damage-count', Math.round(p.damageDealt));
 
@@ -4973,9 +4991,11 @@ class GodWarsGame {
     const secs = Math.floor(Math.max(0, this.ringTimer) % 60).toString().padStart(2, '0');
     setTxt(
       'hud-ring-timer',
-      this.isFiringRange
-        ? (this.isOnline && window.NET ? `🌐 ARENA ${window.NET.room} • K ${this.player.kills || 0}` : '🎯 FIRING RANGE • UNLIMITED PRACTICE')
-        : `RING ${this.ringPhaseIndex + 1} ${this.ringState === 'shrinking' ? 'CLOSING' : ''} ${mins}:${secs}`
+      this.isClassicMode
+        ? `⚔️ 5v5 TDM • FIRST TO ${(this.classicScore && this.classicScore.target) || 40}`
+        : this.isFiringRange
+          ? (this.isOnline && window.NET ? `🌐 ARENA ${window.NET.room} • K ${this.player.kills || 0}` : '🎯 FIRING RANGE • UNLIMITED PRACTICE')
+          : `RING ${this.ringPhaseIndex + 1} ${this.ringState === 'shrinking' ? 'CLOSING' : ''} ${mins}:${secs}`
     );
 
     // 360° Top Compass Ribbon
@@ -5145,6 +5165,18 @@ class GodWarsGame {
     p.weapons.forEach((w, idx) => {
       const slotEl = document.getElementById(`hud-weapon-slot-${idx}`);
       if (!slotEl) return;
+      if (p.unarmed) {
+        slotEl.classList.toggle('active', idx === 0);
+        slotEl.style.setProperty('--slot-color', '#fbbf24');
+        setTxt(`hud-wep-name-${idx}`, idx === 0 ? 'MELEE ONLY' : 'EMPTY SLOT');
+        setTxt(`hud-wep-base-${idx}`, idx === 0 ? 'FISTS' : 'LOOT GUN');
+        setTxt(`hud-wep-ammo-${idx}`, idx === 0 ? 'LOOT WEAPON' : '-- / --');
+        const pipsEl = document.getElementById(`hud-wep-atts-${idx}`);
+        if (pipsEl && pipsEl.innerHTML !== '') pipsEl.innerHTML = '';
+        const silEl = document.getElementById(`hud-wep-sil-${idx}`);
+        if (silEl && silEl.innerHTML !== '') { silEl.innerHTML = ''; silEl.dataset.k = 'unarmed'; }
+        return;
+      }
       slotEl.classList.toggle('active', idx === p.activeSlot);
       slotEl.style.setProperty('--slot-color', w.isMythicGold ? '#fde047' : w.data.color);
       const mode = (w.data.modes || ['AUTO'])[w.fireModeIndex || 0];
@@ -5162,10 +5194,10 @@ class GodWarsGame {
     });
 
     const activeWep = p.weapons[p.activeSlot];
-    setTxt('crosshair-ammo', activeWep.reloading ? 'RLD' : `${activeWep.mag}`);
+    setTxt('crosshair-ammo', p.unarmed ? 'MELEE' : activeWep.reloading ? 'RLD' : `${activeWep.mag}`);
     const chAmmoEl = document.getElementById('crosshair-ammo');
     if (chAmmoEl) {
-      const lowAmmo = !activeWep.reloading && activeWep.mag <= Math.ceil((activeWep.maxMag || 30) * 0.25);
+      const lowAmmo = !p.unarmed && !activeWep.reloading && activeWep.mag <= Math.ceil((activeWep.maxMag || 30) * 0.25);
       chAmmoEl.classList.toggle('low-ammo-pulse', lowAmmo);
     }
 

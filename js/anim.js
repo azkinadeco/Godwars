@@ -776,9 +776,12 @@
   function botState(b, game) {
     const s = {
       grounded: b.velocity ? b.velocity.y === 0 : true,
-      sprint: false, slide: false, crouch: false, ads: false,
-      knocked: !!b.knocked, reload: -1, heal: null, healT: 0, melee: -1,
-      aimPitch: 0, noGun: false, skydive: !!b.skydiving, weaponId: b.weaponId, fired: false
+      sprint: !!b.unarmed, slide: false, crouch: false, ads: false,
+      knocked: !!b.knocked, reload: -1, heal: null, healT: 0,
+      melee: (b._meleeTimer > 0) ? clamp(1 - b._meleeTimer / 0.36, 0, 1) : -1,
+      aimPitch: 0, noGun: !!(b.unarmed || b.holstered),
+      skydive: !!(b.skydiving && !b.chuteDeployed),
+      weaponId: b.weaponId, fired: false
     };
     if (b.currentEnemy && b.currentEnemy.position) {
       const e = b.currentEnemy.position;

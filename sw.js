@@ -4,7 +4,7 @@
  * - Network-First with cache fallback for HTML/JS/CSS so code updates apply cleanly while staying offline-playable.
  * - Supports CACHE_ALL_ASSETS pre-download command from the Lobby Install App modal.
  */
-const CACHE_NAME = 'godwars-asgard-v14';
+const CACHE_NAME = 'godwars-asgard-v15';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -90,26 +90,39 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (!event.data || event.data.type !== 'CACHE_ALL_ASSETS') return;
+  if (!event.data || (event.data.type !== 'CACHE_ALL_ASSETS' && event.data.type !== 'FORCE_DOWNLOAD_UPDATE')) return;
+  const forceFresh = event.data.type === 'FORCE_DOWNLOAD_UPDATE';
   const source = event.source;
   const list = [...CORE_SHELL, ...HD_ASSET_MANIFEST];
   event.waitUntil((async () => {
+    if (forceFresh) {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)));
+    }
     const cache = await caches.open(CACHE_NAME);
     let done = 0;
+    let bytes = 0;
     for (const url of list) {
       try {
-        const hit = await cache.match(url);
+        const hit = forceFresh ? null : await cache.match(url);
         if (!hit) {
-          const res = await fetch(url);
-          if (res && res.ok) await cache.put(url, res.clone());
+          const res = await fetch(url, forceFresh ? { cache: 'reload' } : undefined);
+          if (res && res.ok) {
+            const blob = await res.clone().blob();
+            bytes += blob.size || 0;
+            await cache.put(url, res);
+          }
+        } else {
+          const blob = await hit.clone().blob();
+          bytes += blob.size || 0;
         }
       } catch {}
       done++;
       if (source) {
-        source.postMessage({ type: 'CACHE_PROGRESS', done, total: list.length });
+        source.postMessage({ type: 'CACHE_PROGRESS', done, total: list.length, bytes, forceFresh });
       }
     }
-    if (source) source.postMessage({ type: 'CACHE_COMPLETE', total: list.length });
+    if (source) source.postMessage({ type: 'CACHE_COMPLETE', total: list.length, bytes, forceFresh, cacheName: CACHE_NAME });
   })());
 });
 
