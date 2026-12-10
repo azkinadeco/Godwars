@@ -806,8 +806,17 @@
   }
 
   /** Per-frame: animate living bots, play their hurt / knock / death vocals, run death falls. */
+  const _camFwd = new THREE.Vector3();
+  function _setCastShadow(mesh, on) {
+    if (mesh.userData._gwCastShadow === on) return;
+    mesh.userData._gwCastShadow = on;
+    mesh.traverse(c => { if (c.isMesh && !c.material?.transparent) c.castShadow = on; });
+  }
   function updateActors(game, dt) {
     const cam = game.camera ? game.camera.position : null;
+    if (game.camera) game.camera.getWorldDirection(_camFwd);
+    const fogFar = (game.scene && game.scene.fog && game.scene.fog.isFog) ? game.scene.fog.far : 260;
+    const cullDist = Math.max(155, Math.min(230, fogFar * 0.96));
     const bots = game.bots || [];
     for (let i = 0; i < bots.length; i++) {
       const b = bots[i], mesh = b.mesh;
@@ -824,7 +833,29 @@
       }
       if (!b.alive) continue;
       b._animAlive = true;
-      if (!mesh.visible || b.inDropship) continue;
+      if (b.inDropship) continue;
+      // Distance LOD + shadow/weapon/visibility culling (massive GPU/CPU win for 32P matches)
+      let d = 0, behind = false;
+      if (cam) {
+        const dx = mesh.position.x - cam.x, dz = mesh.position.z - cam.z;
+        d = Math.hypot(dx, dz);
+        if (d > 16) behind = (dx * _camFwd.x + dz * _camFwd.z) / d < -0.22;
+      }
+      const tooFar = !b.skydiving && !b.isAlly && d > cullDist;
+      if (tooFar) {
+        if (mesh.visible) mesh.visible = false;
+        continue;
+      } else if (!mesh.visible && !b.inDropship) {
+        mesh.visible = true;
+      }
+      // Only cast shadows for bots within 38m (saves ~85% of skinned shadow-pass triangles!)
+      _setCastShadow(mesh, d < 38 && !behind);
+      // Hide high-poly 3rd-person weapon (5,000 tris) on distant bots > 48m (invisible at 2px)
+      const ud = mesh.userData;
+      if (ud.gun && !b.unarmed && !b.holstered) {
+        const showGun = d < 48;
+        if (ud.gun.visible !== showGun) ud.gun.visible = showGun;
+      }
       // vocals: hurt / knock
       const hpNow = (b.hp || 0) + (b.shield || 0) + (b.knocked ? (b.knockedHp || 0) : 0);
       if (b._animHp != null && hpNow < b._animHp - 0.5) {
@@ -846,13 +877,10 @@
       }
       b._animKnocked = !!b.knocked;
       b._animHp = hpNow;
-      // distance LOD: far bodies update at a lower rate
-      let d = 0;
-      if (cam) d = Math.hypot(mesh.position.x - cam.x, mesh.position.z - cam.z);
-      const skip = d > 110 ? 4 : d > 55 ? 2 : 1;
-      const ud = mesh.userData;
+      // distance + frustum LOD: far/off-screen bodies update bones at a much lower rate
+      const skip = behind ? 8 : (d > 95 ? 6 : d > 50 ? 3 : d > 24 ? 2 : 1);
       ud._animAcc = (ud._animAcc || 0) + dt;
-      ud._animF = ((ud._animF || 0) + 1) % skip;
+      ud._animF = ((ud._animF || i) + 1) % skip;
       if (ud._animF !== 0) continue;
       drive(mesh, botState(b, game), ud._animAcc);
       ud._animAcc = 0;

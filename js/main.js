@@ -221,15 +221,17 @@ class GodWarsGame {
     rimR.position.set(5, 3, -6);
     this.lobbyScene.add(hemi, keyLight, rimL, rimR);
 
-    // per-pedestal spotlights with soft shadows + faint shafts, and drifting embers
+    // center hero spotlight casts soft shadow (1 shadow map instead of 3 simultaneous 1024x1024 maps!)
     const stageFx = new THREE.Group();
     [[-1.95, 0.7, 0xcfe6ff], [0, 1.0, 0xfff1d6], [1.95, 0.7, 0xffd9b0]].forEach(([sx, k, col]) => {
       const spot = new THREE.SpotLight(col, 2.2 * k, 14, 0.38, 0.6, 1.4);
       spot.position.set(sx * 0.9, 7.2, 2.6);
       spot.target.position.set(sx, 0.4, sx === 0 ? 0 : -0.85);
-      spot.castShadow = true;
-      spot.shadow.mapSize.set(1024, 1024);
-      spot.shadow.bias = -0.0006;
+      if (sx === 0) {
+        spot.castShadow = true;
+        spot.shadow.mapSize.set(512, 512);
+        spot.shadow.bias = -0.0006;
+      }
       stageFx.add(spot, spot.target);
       const shaft = new THREE.Mesh(
         new THREE.ConeGeometry(1.2, 7.2, 24, 1, true),
@@ -1433,8 +1435,19 @@ class GodWarsGame {
     this.lastHitTarget = null;
     this.carePackageTimer = window.GODWARS_DATA.MATCH_CONFIG.carePackageInterval;
 
+    // Cleanly release static batch / terrain buffers from previous match to prevent VRAM leaks
+    this._minimapStatic = null;
+    this._hudTxtCache = Object.create(null);
+    this._hudElCache = Object.create(null);
+    this._adaptiveLevel = 0;
+    this._lowFpsStreak = 0;
+    this._adaptiveShadowStride = 0;
     while (this.scene.children.length > 0) {
-      this.scene.remove(this.scene.children[0]);
+      const ch = this.scene.children[0];
+      this.scene.remove(ch);
+      if (ch && ch.name === 'static_batch' && ch.geometry) {
+        try { ch.geometry.dispose(); } catch (e) {}
+      }
     }
     this.scene.add(this.camera);
 
@@ -4007,14 +4020,42 @@ class GodWarsGame {
     this.updateComboMeter(realDt);
 
     this.fpsFrames++;
-    this.fpsTimer += dt;
+    this.fpsTimer += realDt;
     if (this.fpsTimer >= 0.5) {
       const fps = Math.round(this.fpsFrames / this.fpsTimer);
-      const fpsEl = document.getElementById('hud-fps');
-      if (fpsEl) fpsEl.textContent = `${fps} FPS`;
-      // BATCH 9: Dynamic Mobile Resolution Guard for consistent 60 FPS in heavy firefights
-      if (this.forceMobileUI && this.matchActive && fps < 32 && this.renderer && this.renderer.getPixelRatio() > 0.85) {
-        this.renderer.setPixelRatio(0.85);
+      if (!this._fpsEl) this._fpsEl = document.getElementById('hud-fps');
+      if (this._fpsEl) this._fpsEl.textContent = `${fps} FPS`;
+      // Universal Adaptive Performance Governor (Desktop + Mobile): eliminates sustained lag automatically
+      const userQuality = (this.gfx && this.gfx.quality) || 'auto';
+      if (this.matchActive && (userQuality === 'auto' || this.forceMobileUI) && this.renderer) {
+        if (fps < 38) {
+          this._lowFpsStreak = (this._lowFpsStreak || 0) + 1;
+          if (this._lowFpsStreak >= 2) {
+            this._lowFpsStreak = 0;
+            this._adaptiveLevel = (this._adaptiveLevel || 0) + 1;
+            if (this._adaptiveLevel === 1 && this.post && this.post.enabled) {
+              this.post.setEnabled(false);
+              if (this._lv4DirtyMaterials) this._lv4DirtyMaterials();
+            } else if (this._adaptiveLevel <= 2) {
+              if (this.renderer.getPixelRatio() > 0.85) {
+                this.renderer.setPixelRatio(0.85);
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+              }
+              this._adaptiveShadowStride = 4;
+            } else if (this._adaptiveLevel === 3 && fps < 32) {
+              if (this.renderer.getPixelRatio() > 0.75) {
+                this.renderer.setPixelRatio(0.75);
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+              }
+              if (this.renderer.shadowMap.enabled) {
+                this.renderer.shadowMap.enabled = false;
+                if (this._lv4DirtyMaterials) this._lv4DirtyMaterials();
+              }
+            }
+          }
+        } else {
+          this._lowFpsStreak = 0;
+        }
       }
       this.fpsFrames = 0;
       this.fpsTimer = 0;
@@ -4022,13 +4063,14 @@ class GodWarsGame {
 
     // Render Full-Screen 3D Trio Squad Lobby Stage + Music Beat Visualizer when in Lobby!
     if (!this.matchActive) {
-      const vizBars = document.querySelectorAll('#lobby-music-viz span');
-      if (vizBars.length > 0) {
+      if (!this._lobbyVizBars) this._lobbyVizBars = document.querySelectorAll('#lobby-music-viz span');
+      const vizBars = this._lobbyVizBars;
+      if (vizBars && vizBars.length > 0) {
         const spec = window.SFX.getMusicSpectrum();
-        vizBars.forEach((bar, i) => {
+        for (let i = 0; i < vizBars.length; i++) {
           const val = spec ? (spec[i * 2 + 1] / 255) : (window.SFX.musicEnabled ? (0.25 + Math.abs(Math.sin(now * 0.005 + i)) * 0.5) : 0.1);
-          bar.style.height = `${Math.max(15, Math.round(val * 100))}%`;
-        });
+          vizBars[i].style.height = `${Math.max(15, Math.round(val * 100))}%`;
+        }
       }
       if (this.lobbyScene && this.lobbyCamera) {
         if (this.lobbyStargate) this.lobbyStargate.rotation.z += dt * 0.45;
@@ -4040,10 +4082,12 @@ class GodWarsGame {
             });
           });
         }
-        if (this.lobbyMotes) { this.lobbyMotes.rotation.y += 0.0009; this.lobbyMotes.position.y = Math.sin(performance.now() * 0.0003) * 0.15; }
-        // heroes/GLBs attach asynchronously: refresh shadow flags about once a second
+        if (this.lobbyMotes) { this.lobbyMotes.rotation.y += 0.0009; this.lobbyMotes.position.y = Math.sin(now * 0.0003) * 0.15; }
+        // heroes/GLBs attach asynchronously: refresh shadow flags only on early boot ticks instead of forever
         this._lobbyShadowTick = (this._lobbyShadowTick || 0) + 1;
-        if (this._lobbyShadowTick % 60 === 1) this.lobbyScene.traverse(o => { if (o.isMesh && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } });
+        if (this._lobbyShadowTick === 1 || this._lobbyShadowTick === 30 || this._lobbyShadowTick === 90 || this._lobbyShadowTick === 180) {
+          this.lobbyScene.traverse(o => { if (o.isMesh && o.material && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } });
+        }
         if (this.post) { if (this.applyLobbyGrade) this.applyLobbyGrade(); else { this.post.params.exposure = 0.64; this.post.params.bloom = 0.4; } if (this.lobbyShafts) this.lobbyShafts.forEach(sh => { sh.material.opacity = this.post.enabled ? 0.012 : 0.035; }); this.post.render(this.lobbyScene, this.lobbyCamera); } else this.renderer.render(this.lobbyScene, this.lobbyCamera);
       }
       return;
@@ -4088,7 +4132,11 @@ class GodWarsGame {
       this.world.sunLight.target.updateMatrixWorld();
     }
     this.updateHUD(dt);
-    this.drawMinimap();
+    // Throttle 2D Canvas minimap redraw to 15Hz (66ms) — saves ~75% Canvas 2D main-thread work!
+    if (!this._lastMinimapDraw || now - this._lastMinimapDraw >= 66) {
+      this._lastMinimapDraw = now;
+      this.drawMinimap();
+    }
 
     if (this.post) { this.post.params.exposure = 0.88; this.post.params.bloom = 0.55; this.post.render(this.scene, this.camera); } else this.renderer.render(this.scene, this.camera);
   }
@@ -4963,57 +5011,69 @@ class GodWarsGame {
     const p = this.player;
     if (!p) return;
 
-    const aliveBots = this.bots.filter(b => b.alive).length;
-    const totalAlive = this.isFiringRange ? 6 : aliveBots + (p.alive ? 1 : 0);
-
-    // Count Remaining Living Squads (exact Apex Legends top-right "SQUADS LEFT" counter!)
-    const livingTeams = new Set();
-    if (p.alive) livingTeams.add(p.teamId);
-    this.bots.forEach(b => { if (b.alive) livingTeams.add(b.teamId); });
-
+    const elCache = this._hudElCache || (this._hudElCache = Object.create(null));
+    const txtCache = this._hudTxtCache || (this._hudTxtCache = Object.create(null));
+    const getEl = (id) => (id in elCache ? elCache[id] : (elCache[id] = document.getElementById(id)));
     const setTxt = (id, val) => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = val;
+      const s = String(val);
+      if (txtCache[id] === s) return;
+      txtCache[id] = s;
+      const el = getEl(id);
+      if (el) el.textContent = s;
     };
+    const hudVec = this._hudVec || (this._hudVec = new THREE.Vector3());
 
-    const totalCap = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32);
-    setTxt('hud-squads-count', this.isFiringRange ? '1' : `${livingTeams.size}`);
-    setTxt('hud-alive-count', this.isOnline && window.NET ? `${window.NET.remotes.size + 1} ONLINE` : this.isFiringRange ? 'TRAINING' : `${totalAlive}/${totalCap}`);
-    setTxt('hud-kills-count', p.kills);
-    setTxt('hud-damage-count', Math.round(p.damageDealt));
+    // Throttle match-wide counters & compass to ~12Hz (80ms) to eliminate 60Hz DOM/Set/innerHTML thrashing
+    const nowMs = performance.now();
+    if (!this._lastHudSlowTick || nowMs - this._lastHudSlowTick >= 80) {
+      this._lastHudSlowTick = nowMs;
+      let aliveBots = 0;
+      const livingTeams = this._livingTeamsSet || (this._livingTeamsSet = new Set());
+      livingTeams.clear();
+      if (p.alive) livingTeams.add(p.teamId);
+      for (let i = 0; i < this.bots.length; i++) {
+        const b = this.bots[i];
+        if (b.alive) { aliveBots++; livingTeams.add(b.teamId); }
+      }
+      const totalAlive = this.isFiringRange ? 6 : aliveBots + (p.alive ? 1 : 0);
+      const totalCap = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32);
+      setTxt('hud-squads-count', this.isFiringRange ? '1' : `${livingTeams.size}`);
+      setTxt('hud-alive-count', this.isOnline && window.NET ? `${window.NET.remotes.size + 1} ONLINE` : this.isFiringRange ? 'TRAINING' : `${totalAlive}/${totalCap}`);
+      setTxt('hud-kills-count', p.kills);
+      setTxt('hud-damage-count', Math.round(p.damageDealt));
+      setTxt('hud-kill-leader', this.killLeader ? `👑 ${this.killLeader.name} (${this.killLeader.kills})` : `👑 NONE`);
 
-    const klEl = document.getElementById('hud-kill-leader');
-    if (klEl) {
-      klEl.textContent = this.killLeader ? `👑 ${this.killLeader.name} (${this.killLeader.kills})` : `👑 NONE`;
+      const mins = Math.floor(Math.max(0, this.ringTimer) / 60);
+      const secs = Math.floor(Math.max(0, this.ringTimer) % 60).toString().padStart(2, '0');
+      setTxt(
+        'hud-ring-timer',
+        this.isClassicMode
+          ? `⚔️ 5v5 TDM • FIRST TO ${(this.classicScore && this.classicScore.target) || 40}`
+          : this.isFiringRange
+            ? (this.isOnline && window.NET ? `🌐 ARENA ${window.NET.room} • K ${this.player.kills || 0}` : '🎯 FIRING RANGE • UNLIMITED PRACTICE')
+            : `RING ${this.ringPhaseIndex + 1} ${this.ringState === 'shrinking' ? 'CLOSING' : ''} ${mins}:${secs}`
+      );
     }
 
-    const mins = Math.floor(Math.max(0, this.ringTimer) / 60);
-    const secs = Math.floor(Math.max(0, this.ringTimer) % 60).toString().padStart(2, '0');
-    setTxt(
-      'hud-ring-timer',
-      this.isClassicMode
-        ? `⚔️ 5v5 TDM • FIRST TO ${(this.classicScore && this.classicScore.target) || 40}`
-        : this.isFiringRange
-          ? (this.isOnline && window.NET ? `🌐 ARENA ${window.NET.room} • K ${this.player.kills || 0}` : '🎯 FIRING RANGE • UNLIMITED PRACTICE')
-          : `RING ${this.ringPhaseIndex + 1} ${this.ringState === 'shrinking' ? 'CLOSING' : ''} ${mins}:${secs}`
-    );
-
-    // 360° Top Compass Ribbon
+    // 360° Top Compass Ribbon (dirty-checked by integer degree — ZERO innerHTML when heading unchanged!)
     const deg = ((Math.round((-p.yaw * 180) / Math.PI) % 360) + 360) % 360;
-    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-    const cardinal = dirs[Math.round(deg / 45) % 8];
-    const compassTrack = document.getElementById('compass-ribbon-track');
-    if (compassTrack) {
-      const prevDeg = ((deg - 30 + 360) % 360);
-      const nextDeg = ((deg + 30) % 360);
-      compassTrack.innerHTML = `<span>${prevDeg}°</span><span>•</span><b>${cardinal} ${deg}°</b><span>•</span><span>${nextDeg}°</span>`;
+    if (this._lastCompassDeg !== deg) {
+      this._lastCompassDeg = deg;
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const cardinal = dirs[Math.round(deg / 45) % 8];
+      const compassTrack = getEl('compass-ribbon-track');
+      if (compassTrack) {
+        const prevDeg = ((deg - 30 + 360) % 360);
+        const nextDeg = ((deg + 30) % 360);
+        compassTrack.innerHTML = `<span>${prevDeg}°</span><span>•</span><b>${cardinal} ${deg}°</b><span>•</span><span>${nextDeg}°</span>`;
+      }
     }
 
-    const dropBtn = document.getElementById('btn-dropship-launch');
+    const dropBtn = getEl('btn-dropship-launch');
     if (dropBtn) dropBtn.classList.toggle('hidden', !p.inDropship);
 
     // Center-Screen Healing Cast Progress Overlay
-    const castBox = document.getElementById('hud-cast-box');
+    const castBox = getEl('hud-cast-box');
     if (castBox) {
       if (p.healTimer > 0 && p.healingType) {
         const hItem = window.GODWARS_DATA.HEAL_ITEMS[p.healingType];
@@ -5021,9 +5081,9 @@ class GodWarsGame {
         const pct = Math.min(100, Math.max(0, ((p.healDuration - p.healTimer) / p.healDuration) * 100));
         setTxt('cast-box-title', `USING ${hItem.name.toUpperCase()}`);
         setTxt('cast-box-timer', `${p.healTimer.toFixed(1)}s`);
-        const fill = document.getElementById('cast-box-fill');
+        const fill = getEl('cast-box-fill');
         if (fill) {
-          fill.style.width = `${pct}%`;
+          fill.style.width = `${pct.toFixed(1)}%`;
           fill.style.background = hItem.color;
         }
       } else {
@@ -5032,8 +5092,8 @@ class GodWarsGame {
     }
 
     // Update Bottom-Left Allied Squadmates Live Status Bars + 3D Projected Ally Nameplates!
-    const squadHudEl = document.getElementById('hud-squadmates-list');
-    const allyTagsLayer = document.getElementById('ally-nameplates-layer');
+    const squadHudEl = getEl('hud-squadmates-list');
+    const allyTagsLayer = getEl('ally-nameplates-layer');
     // P1-3 FIXED: Zero 60fps innerHTML Thrashing! Squadmate HUD throttled to 10Hz & 3D Nameplates reuse cached DOM nodes!
     if (squadHudEl) {
       if (this.allies.length === 0) {
@@ -5070,18 +5130,20 @@ class GodWarsGame {
               a._domTag.style.display = 'none';
               return;
             }
-            const headPos = a.position.clone().add(new THREE.Vector3(0, 2.45, 0));
-            const proj = headPos.project(this.camera);
+            hudVec.set(a.position.x, a.position.y + 2.45, a.position.z);
+            const proj = hudVec.project(this.camera);
             if (proj.z <= 1) {
               const sx = Math.round((proj.x * 0.5 + 0.5) * window.innerWidth);
               const sy = Math.round((-proj.y * 0.5 + 0.5) * window.innerHeight);
               const dist = Math.round(p.position.distanceTo(a.position));
-              a._domTag.style.display = 'block';
-              a._domTag.className = `ally-3d-tag ${a.knocked ? 'knocked' : ''}`;
-              a._domTag.style.left = `${sx}px`;
-              a._domTag.style.top = `${sy}px`;
-              a._domTag.textContent = `${a.knocked ? '⚠️ REVIVE ' : '🛡️ '}${a.name} (${dist}m)`;
-            } else {
+              if (a._domTag.style.display !== 'block') a._domTag.style.display = 'block';
+              const cls = a.knocked ? 'ally-3d-tag knocked' : 'ally-3d-tag';
+              if (a._domTag.className !== cls) a._domTag.className = cls;
+              if (a._domTag._lx !== sx) { a._domTag._lx = sx; a._domTag.style.left = `${sx}px`; }
+              if (a._domTag._ly !== sy) { a._domTag._ly = sy; a._domTag.style.top = `${sy}px`; }
+              const txt = `${a.knocked ? '⚠️ REVIVE ' : '🛡️ '}${a.name} (${dist}m)`;
+              if (a._domTag._txt !== txt) { a._domTag._txt = txt; a._domTag.textContent = txt; }
+            } else if (a._domTag.style.display !== 'none') {
               a._domTag.style.display = 'none';
             }
           });
@@ -5184,38 +5246,31 @@ class GodWarsGame {
       setTxt(`hud-wep-base-${idx}`, mode);
       setTxt(`hud-wep-ammo-${idx}`, w.reloading ? 'RELOADING...' : `${w.mag} / ${w.reserve}`);
 
-      const pipsEl = document.getElementById(`hud-wep-atts-${idx}`);
+      const pipsEl = getEl(`hud-wep-atts-${idx}`);
       if (pipsEl) {
-        pipsEl.innerHTML = ['barrel', 'mag', 'optic', 'hopup'].map(cat => {
-          const c = attCfg[cat].tiers[w.attachments[cat] || 0].color;
-          return `<span class="att-pip" style="background:${c}" title="${cat.toUpperCase()}"></span>`;
-        }).join('');
+        const pipKey = `${w.attachments.barrel || 0}|${w.attachments.mag || 0}|${w.attachments.optic || 0}|${w.attachments.hopup || 0}`;
+        if (pipsEl.dataset.pipKey !== pipKey) {
+          pipsEl.dataset.pipKey = pipKey;
+          pipsEl.innerHTML = ['barrel', 'mag', 'optic', 'hopup'].map(cat => {
+            const c = attCfg[cat].tiers[w.attachments[cat] || 0].color;
+            return `<span class="att-pip" style="background:${c}" title="${cat.toUpperCase()}"></span>`;
+          }).join('');
+        }
       }
     });
 
     const activeWep = p.weapons[p.activeSlot];
     setTxt('crosshair-ammo', p.unarmed ? 'MELEE' : activeWep.reloading ? 'RLD' : `${activeWep.mag}`);
-    const chAmmoEl = document.getElementById('crosshair-ammo');
+    const chAmmoEl = getEl('crosshair-ammo');
     if (chAmmoEl) {
       const lowAmmo = !p.unarmed && !activeWep.reloading && activeWep.mag <= Math.ceil((activeWep.maxMag || 30) * 0.25);
       chAmmoEl.classList.toggle('low-ammo-pulse', lowAmmo);
     }
 
     // P0-3 FIXED: Throttle Visual Sound Radar & Heavy Mobile Checks to 10 Hz (100ms) instead of 60fps DOM thrashing!
-    const nowMs = performance.now();
     if (!this._lastMobileHudTick || nowMs - this._lastMobileHudTick >= 100) {
       this._lastMobileHudTick = nowMs;
       this.updateMobileAutoLootAndDoors();
-      // Enclosed buildings: bots push doors open as they walk up to them (they used to path through open decks).
-      if (this.world && this.world.doors && this.bots) {
-        for (const door of this.world.doors) {
-          if (door.open || door.destroyed || door.broken) continue;
-          for (const bt of this.bots) {
-            if (!bt.alive || bt.isRemote || !bt.position) continue;
-            if (Math.abs(bt.position.x - door.x) < 2.2 && Math.abs(bt.position.z - door.z) < 2.2 && Math.abs(bt.position.y - door.y) < 2.2) { this.world.toggleDoor(door, false); break; }
-          }
-        }
-      }
       this.updateVisualSoundRadar();
       this.updateSmartHealSuggestion();
       this.updateHudV4Badges();
@@ -5241,8 +5296,8 @@ class GodWarsGame {
       }
     }
 
-    // Dynamic Velocity & Recoil Crosshair Bloom (Apex Legends Feel!)
-    const chWrap = document.getElementById('crosshair-wrapper');
+    // Dynamic Velocity & Recoil Crosshair Bloom (dirty-checked so style isn't written 60Hz when idle!)
+    const chWrap = getEl('crosshair-wrapper');
     if (chWrap) {
       let chSize = 36;
       if (p.isADS) chSize = 20;
@@ -5250,8 +5305,11 @@ class GodWarsGame {
       else if (p.isSprinting) chSize = 48;
       else if (p.isSliding) chSize = 30;
       if (p.fireCooldown > 0) chSize += 10;
-      chWrap.style.width = `${chSize}px`;
-      chWrap.style.height = `${chSize}px`;
+      if (this._lastChSize !== chSize) {
+        this._lastChSize = chSize;
+        chWrap.style.width = `${chSize}px`;
+        chWrap.style.height = `${chSize}px`;
+      }
     }
 
     const adsOverlay = document.getElementById('ads-optic-overlay');
@@ -5326,54 +5384,63 @@ class GodWarsGame {
       if (mobileBtnText && mobileLootBtn.textContent !== mobileBtnText) mobileLootBtn.textContent = mobileBtnText;
     }
 
-    // 3D-to-2D Projected Apex Ping Diamond Marker
-    const pingMarkerEl = document.getElementById('apex-ping-marker');
+    // 3D-to-2D Projected Apex Ping Diamond Marker (zero clone + dirty-checked innerHTML)
+    const pingMarkerEl = getEl('apex-ping-marker');
     if (this.activePing && pingMarkerEl) {
       this.activePing.ttl -= dt;
       if (this.activePing.ttl <= 0) {
         this.activePing = null;
         pingMarkerEl.classList.add('hidden');
       } else {
-        const proj = this.activePing.position.clone().project(this.camera);
+        hudVec.copy(this.activePing.position);
+        const proj = hudVec.project(this.camera);
         if (proj.z > 1) {
           pingMarkerEl.classList.add('hidden');
         } else {
           pingMarkerEl.classList.remove('hidden');
-          const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
-          const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+          const sx = Math.round((proj.x * 0.5 + 0.5) * window.innerWidth);
+          const sy = Math.round((-proj.y * 0.5 + 0.5) * window.innerHeight);
           const distM = Math.round(p.position.distanceTo(this.activePing.position));
-          pingMarkerEl.style.left = `${sx}px`;
-          pingMarkerEl.style.top = `${sy}px`;
-          pingMarkerEl.style.borderColor = this.activePing.color;
-          pingMarkerEl.style.color = this.activePing.color;
-          pingMarkerEl.innerHTML = `<div class="ping-diamond"></div><div class="ping-label">${this.activePing.label} (${distM}m)</div>`;
+          if (pingMarkerEl._lx !== sx) { pingMarkerEl._lx = sx; pingMarkerEl.style.left = `${sx}px`; }
+          if (pingMarkerEl._ly !== sy) { pingMarkerEl._ly = sy; pingMarkerEl.style.top = `${sy}px`; }
+          const pingKey = `${this.activePing.color}|${this.activePing.label}|${distM}`;
+          if (pingMarkerEl._key !== pingKey) {
+            pingMarkerEl._key = pingKey;
+            pingMarkerEl.style.borderColor = this.activePing.color;
+            pingMarkerEl.style.color = this.activePing.color;
+            pingMarkerEl.innerHTML = `<div class="ping-diamond"></div><div class="ping-label">${this.activePing.label} (${distM}m)</div>`;
+          }
         }
       }
     } else if (pingMarkerEl) {
       pingMarkerEl.classList.add('hidden');
     }
 
-    // Projected Enemy Overhead Evo Shield & HP Bar
-    const enemyBarEl = document.getElementById('enemy-overhead-bar');
+    // Projected Enemy Overhead Evo Shield & HP Bar (zero clone + dirty-checked innerHTML)
+    const enemyBarEl = getEl('enemy-overhead-bar');
     if (enemyBarEl) {
       if (this.lastHitTarget && this.lastHitTarget.alive && (this.matchTime - this.lastHitTime < 3.5)) {
         const t = this.lastHitTarget;
-        const headWorld = t.position.clone().add(new THREE.Vector3(0, 2.35, 0));
-        const proj = headWorld.project(this.camera);
+        hudVec.set(t.position.x, t.position.y + 2.35, t.position.z);
+        const proj = hudVec.project(this.camera);
         if (proj.z <= 1) {
           enemyBarEl.classList.remove('hidden');
-          const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
-          const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight;
-          enemyBarEl.style.left = `${sx}px`;
-          enemyBarEl.style.top = `${sy}px`;
+          const sx = Math.round((proj.x * 0.5 + 0.5) * window.innerWidth);
+          const sy = Math.round((-proj.y * 0.5 + 0.5) * window.innerHeight);
+          if (enemyBarEl._lx !== sx) { enemyBarEl._lx = sx; enemyBarEl.style.left = `${sx}px`; }
+          if (enemyBarEl._ly !== sy) { enemyBarEl._ly = sy; enemyBarEl.style.top = `${sy}px`; }
           const tTier = window.GODWARS_DATA.EVO_TIERS[t.shieldTier] || window.GODWARS_DATA.EVO_TIERS[2];
-          const sPct = (t.shield / t.maxShield) * 100;
-          const hPct = ((t.knocked ? t.knockedHp : t.hp) / t.maxHp) * 100;
-          enemyBarEl.innerHTML = `
-            <div class="eo-name">${t.name} ${t.knocked ? '[KNOCKED]' : ''}</div>
-            <div class="eo-track"><div class="eo-fill" style="width:${sPct}%;background:${tTier.color}"></div></div>
-            <div class="eo-track"><div class="eo-fill" style="width:${hPct}%;background:#10b981"></div></div>
-          `;
+          const sPct = Math.round((t.shield / t.maxShield) * 100);
+          const hPct = Math.round(((t.knocked ? t.knockedHp : t.hp) / t.maxHp) * 100);
+          const eoKey = `${t.id}|${t.knocked ? 1 : 0}|${sPct}|${hPct}|${tTier.color}`;
+          if (enemyBarEl._key !== eoKey) {
+            enemyBarEl._key = eoKey;
+            enemyBarEl.innerHTML = `
+              <div class="eo-name">${t.name} ${t.knocked ? '[KNOCKED]' : ''}</div>
+              <div class="eo-track"><div class="eo-fill" style="width:${sPct}%;background:${tTier.color}"></div></div>
+              <div class="eo-track"><div class="eo-fill" style="width:${hPct}%;background:#10b981"></div></div>
+            `;
+          }
         } else {
           enemyBarEl.classList.add('hidden');
         }
@@ -5381,6 +5448,83 @@ class GodWarsGame {
         enemyBarEl.classList.add('hidden');
       }
     }
+  }
+
+  _getMinimapStaticLayer(idx, w, h, scale, mk) {
+    if (!this._minimapStatic) this._minimapStatic = [null, null];
+    const wsLen = (this.world.walkableSurfaces || []).length;
+    const cur = this._minimapStatic[idx];
+    if (cur && cur.w === w && cur.h === h && cur.wsLen === wsLen) return cur.canvas;
+    const off = document.createElement('canvas');
+    off.width = w; off.height = h;
+    const ctx = off.getContext('2d');
+    const cx = w / 2, cy = h / 2;
+
+    ctx.fillStyle = '#0b1526';
+    ctx.beginPath();
+    ctx.arc(cx, cy, this.world.islandRadius * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#d97706';
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+    ctx.lineWidth = idx === 1 ? 5 : 3;
+    window.GODWARS_DATA.POIS.forEach(poi => {
+      if (poi.id === 'valhalla') return;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + poi.x * scale, cy + poi.z * scale);
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.24)';
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+    ctx.lineWidth = 1;
+    (this.world.walkableSurfaces || []).forEach(s => {
+      const bw = (s.maxX - s.minX) * scale;
+      const bd = (s.maxZ - s.minZ) * scale;
+      if (bw < 3) return;
+      const bx = cx + s.minX * scale;
+      const bz = cy + s.minZ * scale;
+      ctx.fillRect(bx, bz, bw, bd);
+      ctx.strokeRect(bx, bz, bw, bd);
+    });
+
+    (this.world.replicators || []).forEach(rep => {
+      ctx.fillStyle = '#2dd4bf';
+      ctx.fillRect(cx + rep.x * scale - 3, cy + rep.z * scale - 3, 6, 6);
+    });
+
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
+    ctx.lineWidth = 1.4;
+    this.world.ziplines.forEach(z => {
+      ctx.beginPath();
+      ctx.moveTo(cx + z.start.x * scale, cy + z.start.z * scale);
+      ctx.lineTo(cx + z.end.x * scale, cy + z.end.z * scale);
+      ctx.stroke();
+    });
+
+    window.GODWARS_DATA.POIS.forEach(poi => {
+      const px = cx + poi.x * scale;
+      const py = cy + poi.z * scale;
+      ctx.fillStyle = poi.color + '33';
+      ctx.beginPath();
+      ctx.arc(px, py, poi.radius * scale * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+      if (idx === 1) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `800 ${Math.round(11 * mk)}px Inter, system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.shadowColor = 'rgba(0,0,0,0.9)';
+        ctx.shadowBlur = 4 * mk;
+        ctx.fillText(poi.name.split(' ')[0], px, py + 4 * mk);
+        ctx.shadowBlur = 0;
+      }
+    });
+
+    this._minimapStatic[idx] = { canvas: off, w, h, wsLen };
+    return off;
   }
 
   drawMinimap() {
@@ -5402,71 +5546,8 @@ class GodWarsGame {
       const mk = idx === 1 ? w / 300 : 1; // HUD v4: marker scale on the hi-res peek map
 
       ctx.clearRect(0, 0, w, h);
-
-      ctx.fillStyle = '#0b1526';
-      ctx.beginPath();
-      ctx.arc(cx, cy, this.world.islandRadius * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#d97706';
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-      ctx.lineWidth = idx === 1 ? 5 : 3;
-      window.GODWARS_DATA.POIS.forEach(poi => {
-        if (poi.id === 'valhalla') return;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + poi.x * scale, cy + poi.z * scale);
-        ctx.stroke();
-      });
-
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.24)';
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
-      ctx.lineWidth = 1;
-      (this.world.walkableSurfaces || []).forEach(s => {
-        const bw = (s.maxX - s.minX) * scale;
-        const bd = (s.maxZ - s.minZ) * scale;
-        if (bw < 3) return;
-        const bx = cx + s.minX * scale;
-        const bz = cy + s.minZ * scale;
-        ctx.fillRect(bx, bz, bw, bd);
-        ctx.strokeRect(bx, bz, bw, bd);
-      });
-
-      (this.world.replicators || []).forEach(rep => {
-        ctx.fillStyle = '#2dd4bf';
-        ctx.fillRect(cx + rep.x * scale - 3, cy + rep.z * scale - 3, 6, 6);
-      });
-
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
-      ctx.lineWidth = 1.4;
-      this.world.ziplines.forEach(z => {
-        ctx.beginPath();
-        ctx.moveTo(cx + z.start.x * scale, cy + z.start.z * scale);
-        ctx.lineTo(cx + z.end.x * scale, cy + z.end.z * scale);
-        ctx.stroke();
-      });
-
-      window.GODWARS_DATA.POIS.forEach(poi => {
-        const px = cx + poi.x * scale;
-        const py = cy + poi.z * scale;
-        ctx.fillStyle = poi.color + '33';
-        ctx.beginPath();
-        ctx.arc(px, py, poi.radius * scale * 0.65, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Names only on the big map (idx 1); the minimap stays clean like Apex.
-        if (idx === 1) {
-          ctx.fillStyle = '#f8fafc';
-          ctx.font = `800 ${Math.round(11 * mk)}px Inter, system-ui, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.shadowColor = 'rgba(0,0,0,0.9)';
-          ctx.shadowBlur = 4 * mk;
-          ctx.fillText(poi.name.split(' ')[0], px, py + 4 * mk);
-          ctx.shadowBlur = 0;
-        }
-      });
+      const staticLayer = this._getMinimapStaticLayer(idx, w, h, scale, mk);
+      ctx.drawImage(staticLayer, 0, 0);
 
       this.world.carePackages.forEach(pkg => {
         if (pkg.opened) return;

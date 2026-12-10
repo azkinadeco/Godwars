@@ -2157,8 +2157,10 @@ class AsgardWorld {
       this.poiLight.intensity += (best.intensity - this.poiLight.intensity) * lk;
     }
 
-    // Apex-style auto-sliding doors on approach (player or any living bot within 2.8m) so nobody gets blocked entering buildings!
-    if (this.doors && this.doors.length > 0 && window.GAME) {
+    // Apex-style auto-sliding doors on approach (throttled to 10Hz — player or any living bot within 2.8m)
+    this._doorTickAcc = (this._doorTickAcc || 0) + dt;
+    if (this._doorTickAcc >= 0.1 && this.doors && this.doors.length > 0 && window.GAME) {
+      this._doorTickAcc = 0;
       const p = window.GAME.player;
       const bots = window.GAME.bots || [];
       for (let i = 0; i < this.doors.length; i++) {
@@ -2190,15 +2192,21 @@ class AsgardWorld {
       this.jumpTower.balloon.rotation.y += dt * 0.8;
     }
 
-    // Animate 3D map props (Bifrost Stargate, Dwarven Forge Hammer, Floating Weapons, Crystals)
-    this.animatedProps.forEach(p => {
-      if (!p.mesh) return;
+    // Animate 3D map props (skip far props > 115m from camera to save matrix updates)
+    const camPosA = window.GAME && window.GAME.camera ? window.GAME.camera.position : null;
+    for (let i = 0; i < this.animatedProps.length; i++) {
+      const p = this.animatedProps[i];
+      if (!p.mesh) continue;
+      if (camPosA) {
+        const dx = p.mesh.position.x - camPosA.x, dz = p.mesh.position.z - camPosA.z;
+        if (dx * dx + dz * dz > 13225) continue;
+      }
       if (p.rotY) p.mesh.rotation.y += p.rotY * dt;
       if (p.rotZ) p.mesh.rotation.z += p.rotZ * dt;
       if (p.hammerSwing) {
         p.mesh.rotation.x = Math.sin(time * 3.2) * 0.55;
       }
-    });
+    }
 
     this.carePackages.forEach(pkg => {
       if (!pkg.landed) {
@@ -2806,11 +2814,40 @@ class AsgardWorld {
   // =========================================================================
   // MULTI-STORY GROUND HEIGHT, RAMP INTERPOLATION & LEDGE MANTLE DETECTION
   // =========================================================================
+  _buildWalkGrid() {
+    const CS = 16;
+    const R = (this.islandRadius || 260) + 24;
+    const x0 = -R, z0 = -R;
+    const nx = Math.ceil((R * 2) / CS);
+    const nz = nx;
+    const cells = new Array(nx * nz);
+    const list = this.walkableSurfaces || [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const gx0 = Math.max(0, Math.min(nx - 1, Math.floor((s.minX - 0.35 - x0) / CS)));
+      const gx1 = Math.max(0, Math.min(nx - 1, Math.floor((s.maxX + 0.35 - x0) / CS)));
+      const gz0 = Math.max(0, Math.min(nz - 1, Math.floor((s.minZ - 0.35 - z0) / CS)));
+      const gz1 = Math.max(0, Math.min(nz - 1, Math.floor((s.maxZ + 0.35 - z0) / CS)));
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const row = gz * nx;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const k = row + gx;
+          if (!cells[k]) cells[k] = [s];
+          else cells[k].push(s);
+        }
+      }
+    }
+    this._wg = { CS, x0, z0, nx, nz, cells, len: list.length };
+    return this._wg;
+  }
+
   getGroundHeight(x, z, currentY = 0) {
     let groundY = this.terrainHeightAt ? this.terrainHeightAt(x, z) : 0;
 
     // 1. Check Sloped Ramps & Staircases first (smoothly interpolates height!)
-    for (const r of this.ramps) {
+    const ramps = this.ramps;
+    for (let i = 0; i < ramps.length; i++) {
+      const r = ramps[i];
       if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) {
         let t = 0;
         if (r.dir === 'N') {
@@ -2830,13 +2867,24 @@ class AsgardWorld {
       }
     }
 
-    // 2. Check Walkable Multi-Story Floor / Roof Slabs
-    for (const s of this.walkableSurfaces) {
-      if (x >= s.minX - 0.3 && x <= s.maxX + 0.3 && z >= s.minZ - 0.3 && z <= s.maxZ + 0.3) {
-        // Only snap onto a surface if the player's feet are above or within step-up tolerance (1.25m) of it!
-        // This allows walking on the ground floor (y=0) right underneath a 2nd-floor ceiling (y=4.5)!
-        if (currentY >= s.y - 1.25) {
-          groundY = Math.max(groundY, s.y);
+    // 2. Check Walkable Multi-Story Floor / Roof Slabs via O(1) spatial hash grid _wg
+    const ws = this.walkableSurfaces;
+    if (ws && ws.length > 0) {
+      let wg = this._wg;
+      if (!wg || wg.len !== ws.length) wg = this._buildWalkGrid();
+      const gx = Math.floor((x - wg.x0) / wg.CS);
+      const gz = Math.floor((z - wg.z0) / wg.CS);
+      if (gx >= 0 && gx < wg.nx && gz >= 0 && gz < wg.nz) {
+        const cell = wg.cells[gz * wg.nx + gx];
+        if (cell) {
+          for (let i = 0; i < cell.length; i++) {
+            const s = cell[i];
+            if (x >= s.minX - 0.3 && x <= s.maxX + 0.3 && z >= s.minZ - 0.3 && z <= s.maxZ + 0.3) {
+              if (currentY >= s.y - 1.25) {
+                groundY = Math.max(groundY, s.y);
+              }
+            }
+          }
         }
       }
     }

@@ -25,12 +25,12 @@
   const QUALITY = {
     low:    { label: 'Low',    dpr: 0.75, shadows: 0,    post: false, fog: 0.62, density: 'low',  fx: 'low',  aa: false,
       desc: 'Fastest. No shadows or bloom, 0.75x pixels, shorter view distance, fewer trees, props and particles.' },
-    medium: { label: 'Medium', dpr: 1.0,  shadows: 1024, post: false, fog: 0.82, density: 'low',  fx: 'full', aa: true,
-      desc: 'Balanced for phones. Soft shadows, 1x pixels, standard view distance, lighter foliage.' },
-    high:   { label: 'High',   dpr: 1.25, shadows: 1536, post: true,  fog: 1.0,  density: 'full', fx: 'full', aa: true,
-      desc: 'Crisp HDR bloom, sharp shadows & full foliage tuned for smooth 60 FPS.' },
-    ultra:  { label: 'Ultra',  dpr: 2.0,  shadows: 4096, post: true,  fog: 1.2,  density: 'full', fx: 'full', aa: true,
-      desc: 'Everything maxed: up to 2x pixels, 4K shadow map, longest view distance. Desktop GPUs.' }
+    medium: { label: 'Medium', dpr: 0.9,  shadows: 1024, post: false, fog: 0.82, density: 'low',  fx: 'full', aa: true,
+      desc: 'Balanced for phones & laptops. Crisp shadows, 0.9x pixels, standard view distance, lighter foliage.' },
+    high:   { label: 'High',   dpr: 1.0,  shadows: 1024, post: true,  fog: 1.0,  density: 'full', fx: 'full', aa: true,
+      desc: 'Crisp HDR bloom, sharp shadows & full foliage tuned for locked 60 FPS.' },
+    ultra:  { label: 'Ultra',  dpr: 1.5,  shadows: 2048, post: true,  fog: 1.2,  density: 'full', fx: 'full', aa: true,
+      desc: 'Max visuals: up to 1.5x pixels, 2K soft shadows, longest view distance. Dedicated GPUs.' }
   };
   const loadGfx = () => {
     let g = {};
@@ -101,14 +101,19 @@
 
     const shadowsOn = Q.shadows > 0;
     if (this.renderer.shadowMap.enabled !== shadowsOn) { this.renderer.shadowMap.enabled = shadowsOn; dirty = true; }
+    const wantShadowType = (q === 'ultra' && THREE.PCFSoftShadowMap !== undefined) ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    if (wantShadowType !== undefined && this.renderer.shadowMap.type !== wantShadowType) {
+      this.renderer.shadowMap.type = wantShadowType;
+      dirty = true;
+    }
     const setSM = (light, size) => {
       if (!light || !light.shadow || light.shadow.mapSize.x === size) return;
       light.shadow.mapSize.set(size, size);
       if (light.shadow.map) { light.shadow.map.dispose(); light.shadow.map = null; }
     };
     if (shadowsOn) {
-      if (this.world && this.world.sunLight) setSM(this.world.sunLight, Math.min(Q.shadows, mobile ? 2048 : 4096));
-      if (this.lobbyScene) this.lobbyScene.traverse(o => { if (o.isSpotLight && o.castShadow) setSM(o, q === 'medium' ? 512 : 1024); });
+      if (this.world && this.world.sunLight) setSM(this.world.sunLight, Math.min(Q.shadows, mobile ? 1024 : 2048));
+      if (this.lobbyScene) this.lobbyScene.traverse(o => { if (o.isSpotLight && o.castShadow) setSM(o, q === 'ultra' ? 1024 : 512); });
     }
 
     const fog = this.scene && this.scene.fog;
@@ -138,11 +143,12 @@
       return;
     }
     this._lv4Last = now;
-    // Performance: throttle shadow-map re-renders to every 2nd frame in-match on High/Medium (50% fewer shadow draw calls, zero visual loss)
+    // Performance: throttle shadow-map re-renders in BOTH match & lobby (50-67% fewer shadow draw calls)
     if (this.renderer && this.renderer.shadowMap && this.renderer.shadowMap.enabled) {
-      if (this.matchActive && this.qualityPreset !== 'ultra') {
+      if (this.qualityPreset !== 'ultra') {
+        const stride = this._adaptiveShadowStride || (this.matchActive ? (this.qualityPreset === 'medium' ? 3 : 2) : 3);
         this.renderer.shadowMap.autoUpdate = false;
-        this._lv4ShadowTick = ((this._lv4ShadowTick || 0) + 1) & 1;
+        this._lv4ShadowTick = ((this._lv4ShadowTick || 0) + 1) % stride;
         if (this._lv4ShadowTick === 0) this.renderer.shadowMap.needsUpdate = true;
       } else {
         this.renderer.shadowMap.autoUpdate = true;
