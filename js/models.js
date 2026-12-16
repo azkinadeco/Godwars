@@ -24,7 +24,7 @@ window.ModelFactory = {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
     this._glbLoading[assetName] = [];
-    const ver = window.GW_ASSET_VER || '20261202c';
+    const ver = window.GW_ASSET_VER || '20261216a';
     this._loader.load(
       `assets/models/${assetName}.glb?v=${ver}`,
       (gltf) => {
@@ -1350,7 +1350,13 @@ window.ModelFactory = {
     heroFallbackMeshes.forEach(m => {
       m.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
     });
-    this.attachBlenderGLB(`hero_${heroId}`, root, (glbScene) => {
+    // Support Valkyrie Barbie Costume ('barbie' default, toggleable to 'classic' in Legends tab!)
+    const valkCostume = (() => {
+      try { return localStorage.getItem('godwars_valk_costume') || 'barbie'; } catch (e) { return 'barbie'; }
+    })();
+    const glbAssetName = (heroId === 'valkyrie' && valkCostume === 'barbie') ? 'hero_valkyrie_barbie' : `hero_${heroId}`;
+    root.userData.glbAssetName = glbAssetName;
+    this.attachBlenderGLB(glbAssetName, root, (glbScene) => {
       glbScene.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
       // Put the carried gun in the right hand: barrel forward (+Z, the hero's facing), grip at the
       // HandR bone in rest pose, then re-parent to the bone (attach keeps the world transform) so
