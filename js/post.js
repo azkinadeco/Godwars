@@ -101,16 +101,17 @@
       this.params = { exposure: 0.92, bloom: 0.55, threshold: 1.05, sat: 1.1, contrast: 1.07, vignette: 0.32, sharpen: 0.18 };
       if (!this.supported) return;
       const rtOpts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false };
-      this.sceneRT = THREE.WebGLMultisampleRenderTarget
-        ? new THREE.WebGLMultisampleRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter })
-        : new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat });
-      if (this.sceneRT.samples !== undefined) this.sceneRT.samples = 2;
+      // Standard HalfFloat HDR target (avoids heavy macOS/ANGLE Metal HalfFloat MSAA resolve stall while keeping full HDR + ACES + Bloom + Unsharp Mask!)
+      this.sceneRT = new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter
+      });
       this._sizeVec = new THREE.Vector2();
       this.brightRT = new THREE.WebGLRenderTarget(1, 1, rtOpts);
       this.a1 = new THREE.WebGLRenderTarget(1, 1, rtOpts);
       this.a2 = new THREE.WebGLRenderTarget(1, 1, rtOpts);
-      this.b1 = new THREE.WebGLRenderTarget(1, 1, rtOpts);
-      this.b2 = new THREE.WebGLRenderTarget(1, 1, rtOpts);
 
       const mk = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
       this.brightMat = mk(BRIGHT, { tSrc: { value: null }, uThreshold: { value: 1 }, uTexel: { value: new THREE.Vector2() } });
@@ -149,8 +150,6 @@
       const hw = Math.max(1, w >> 2), hh = Math.max(1, h >> 2);
       this.brightRT.setSize(hw, hh);
       this.a1.setSize(hw, hh); this.a2.setSize(hw, hh);
-      const qw = Math.max(1, w >> 3), qh = Math.max(1, h >> 3);
-      this.b1.setSize(qw, qh); this.b2.setSize(qw, qh);
     }
 
     _pass(mat, target) {
@@ -172,18 +171,15 @@
       this.brightMat.uniforms.uThreshold.value = P.threshold;
       this.brightMat.uniforms.uTexel.value.set(1 / this.w, 1 / this.h);
       this._pass(this.brightMat, this.brightRT);
-      // blur A (1/4)
+      // wide separable Gaussian blur (1/4 res, 2 passes instead of 4 -> same soft HDR glow, 50% less post-FX fillrate!)
       const bu = this.blurMat.uniforms;
-      bu.tSrc.value = this.brightRT.texture; bu.uDir.value.set(1 / this.brightRT.width, 0); this._pass(this.blurMat, this.a1);
-      bu.tSrc.value = this.a1.texture; bu.uDir.value.set(0, 1 / this.a1.height); this._pass(this.blurMat, this.a2);
-      // blur B (1/8, wider)
-      bu.tSrc.value = this.a2.texture; bu.uDir.value.set(1.5 / this.b1.width, 0); this._pass(this.blurMat, this.b1);
-      bu.tSrc.value = this.b1.texture; bu.uDir.value.set(0, 1.5 / this.b1.height); this._pass(this.blurMat, this.b2);
+      bu.tSrc.value = this.brightRT.texture; bu.uDir.value.set(1.65 / this.brightRT.width, 0); this._pass(this.blurMat, this.a1);
+      bu.tSrc.value = this.a1.texture; bu.uDir.value.set(0, 1.65 / this.a1.height); this._pass(this.blurMat, this.a2);
 
       const cu = this.compMat.uniforms;
       cu.tScene.value = this.sceneRT.texture;
-      cu.tBloomA.value = this.a2.texture;
-      cu.tBloomB.value = this.b2.texture;
+      cu.tBloomA.value = this.brightRT.texture;
+      cu.tBloomB.value = this.a2.texture;
       cu.uExposure.value = P.exposure;
       cu.uBloom.value = P.bloom;
       cu.uSat.value = P.sat;

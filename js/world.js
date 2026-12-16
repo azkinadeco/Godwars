@@ -85,6 +85,7 @@ class AsgardWorld {
     this.furnishInteriors();
     this.buildGroundLootAndReplicators();
     this.buildCargoBots();
+    this.buildPOIAtmosphereAndLandmarks();
     this.buildStormRing();
   }
 
@@ -2042,6 +2043,66 @@ class AsgardWorld {
    * part straight ahead stays see-through, foot glow where it meets the ground, alpha fading with
    * height and when you're right at it. Plus a full-screen storm overlay when the camera is outside.
    */
+  /**
+   * High-impact, ultra-low-cost Map Atmosphere Upgrade:
+   * - Single-draw-call floating golden/ember/cyan atmospheric motes across all 6 POIs
+   * - Subtle translucent Bifrost landmark sky-pillars above each POI for instant dropship & ground readability
+   */
+  buildPOIAtmosphereAndLandmarks() {
+    const POIS = window.GODWARS_DATA.POIS || [];
+    if (!POIS.length) return;
+
+    // 1. Subtle POI Sky Landmark Pillars (6 meshes, additive depthWrite:false, visible from Dropship & horizon)
+    const beamGeo = new THREE.CylinderGeometry(0.45, 2.6, 135, 10, 1, true);
+    for (let i = 0; i < POIS.length; i++) {
+      const poi = POIS[i];
+      const col = new THREE.Color(poi.color || '#fbbf24');
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: poi.id === 'valhalla' ? 0.16 : 0.10,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.set(poi.x, 76, poi.z);
+      beam.frustumCulled = true;
+      this.scene.add(beam);
+    }
+
+    // 2. Single-draw-call Ambient Drifting Asgard Motes (180 particles distributed across POIs)
+    const N = 180;
+    const pos = new Float32Array(N * 3);
+    const col = new Float32Array(N * 3);
+    const tmpC = new THREE.Color();
+    for (let i = 0; i < N; i++) {
+      const poi = POIS[i % POIS.length];
+      const a = (i * 2.39996) % (Math.PI * 2);
+      const r = 6 + ((i * 19.7) % (poi.radius * 0.85));
+      pos[i * 3] = poi.x + Math.cos(a) * r;
+      pos[i * 3 + 1] = 1.8 + ((i * 7.3) % 18);
+      pos[i * 3 + 2] = poi.z + Math.sin(a) * r;
+      tmpC.set(poi.color || '#fbbf24');
+      col[i * 3] = tmpC.r;
+      col[i * 3 + 1] = tmpC.g;
+      col[i * 3 + 2] = tmpC.b;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 0.34,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.asgardMotes = new THREE.Points(geo, mat);
+    this.scene.add(this.asgardMotes);
+  }
+
   buildStormRing() {
     const U = this._stormU();
     const NOISE = `
@@ -2190,6 +2251,9 @@ class AsgardWorld {
     if (this.jumpTower && this.jumpTower.balloon) {
       this.jumpTower.balloon.position.y = 54 + Math.sin(time * 2.5) * 1.1;
       this.jumpTower.balloon.rotation.y += dt * 0.8;
+    }
+    if (this.asgardMotes) {
+      this.asgardMotes.position.y = Math.sin(time * 0.65) * 1.35;
     }
 
     // Animate 3D map props (skip far props > 115m from camera to save matrix updates)
@@ -2349,7 +2413,7 @@ class AsgardWorld {
       const len = Math.hypot(poi.x, poi.z), ux = poi.x / len, uz = poi.z / len, px = -uz, pz = ux, ang = Math.atan2(ux, uz);
       for (let t = 62; t < len - 48; t += coarse ? 56 : 28) {
         const side = (Math.round(t / 28) % 2) ? 1 : -1;
-        this.placeKit('kit_lamppost', ux * t + px * 5.1 * side, uz * t + pz * 5.1 * side, ang + (side > 0 ? Math.PI / 2 : -Math.PI / 2), { radius: 0.4, thin: true });
+        this.placeKit('kit_lamppost', ux * t + px * 5.1 * side, uz * t + pz * 5.1 * side, ang + (side > 0 ? Math.PI / 2 : -Math.PI / 2), { radius: 0.4, thin: true, noShadow: true });
       }
       for (let t = 75; t < len - 55; t += 46) {
         const side = rnd() > 0.5 ? 1 : -1;
@@ -2363,25 +2427,25 @@ class AsgardWorld {
                      [b.cx + b.width * 0.32, b.cz + b.depth / 2 + 2.4, 0], [b.cx - b.width * 0.32, b.cz - b.depth / 2 - 2.4, Math.PI]];
       along.forEach(([x, z, ry], k) => {
         const pick = (i + k) % 4;
-        if (pick === 0) { this.placeKit('kit_crate_large', x, z, ry, { radius: 1.0 }); this.placeKit('kit_crate_small', x + 1.3 * Math.cos(ry), z - 1.3 * Math.sin(ry), ry + 0.4, { radius: 0.6 }); }
-        else if (pick === 1) { this.placeKit('kit_barrel', x, z, rnd() * 6, { radius: 0.45 }); this.placeKit('kit_barrel', x + 0.75, z + 0.3, rnd() * 6, { radius: 0.45 }); }
+        if (pick === 0) { this.placeKit('kit_crate_large', x, z, ry, { radius: 1.0 }); this.placeKit('kit_crate_small', x + 1.3 * Math.cos(ry), z - 1.3 * Math.sin(ry), ry + 0.4, { radius: 0.6, noShadow: true }); }
+        else if (pick === 1) { this.placeKit('kit_barrel', x, z, rnd() * 6, { radius: 0.45, noShadow: true }); this.placeKit('kit_barrel', x + 0.75, z + 0.3, rnd() * 6, { radius: 0.45, noShadow: true }); }
         else if (pick === 2) this.placeKit('kit_generator', x, z, ry, { radius: 1.1 });
-        else this.placeKit('kit_spool', x, z, ry, { radius: 0.8 });
+        else this.placeKit('kit_spool', x, z, ry, { radius: 0.8, noShadow: true });
       });
-      this.placeKit('kit_ac_unit', b.cx + b.width * 0.3, b.cz - b.depth * 0.05, 0, { y: b.roofY, radius: 0.8 });
-      if (!coarse && i % 3 === 0) this.placeKit('kit_antenna', b.cx + b.width * 0.38, b.cz + b.depth * 0.36, 0, { y: b.roofY, radius: 0.4, thin: true });
+      this.placeKit('kit_ac_unit', b.cx + b.width * 0.3, b.cz - b.depth * 0.05, 0, { y: b.roofY, radius: 0.8, noShadow: true });
+      if (!coarse && i % 3 === 0) this.placeKit('kit_antenna', b.cx + b.width * 0.38, b.cz + b.depth * 0.36, 0, { y: b.roofY, radius: 0.4, thin: true, noShadow: true });
     });
     // 3. POI perimeters: sandbag nests facing outward + rune banners at the approaches
     POIS.forEach((poi, pi) => {
       const ring = poi.id === 'valhalla' ? 58 : 44;
       for (let k = 0; k < 4; k++) {
         const a = k / 4 * Math.PI * 2 + pi * 0.7 + 0.4;
-        this.placeKit('kit_sandbags', poi.x + Math.cos(a) * ring, poi.z + Math.sin(a) * ring, -a + Math.PI / 2, { radius: 1.4 });
+        this.placeKit('kit_sandbags', poi.x + Math.cos(a) * ring, poi.z + Math.sin(a) * ring, -a + Math.PI / 2, { radius: 1.4, noShadow: true });
       }
       for (let k = 0; k < 2; k++) {
         const a = Math.atan2(-poi.z, -poi.x) + (k ? 0.22 : -0.22);
         if (poi.id === 'valhalla') continue;
-        this.placeKit('kit_rune_banner', poi.x + Math.cos(a) * (ring - 6), poi.z + Math.sin(a) * (ring - 6), -a, { radius: 0.4, thin: true });
+        this.placeKit('kit_rune_banner', poi.x + Math.cos(a) * (ring - 6), poi.z + Math.sin(a) * (ring - 6), -a, { radius: 0.4, thin: true, noShadow: true });
       }
     });
     // 4. Valhalla plaza market: a ring of stalls between the palaces
@@ -2659,7 +2723,8 @@ class AsgardWorld {
       (isPine ? pines : broad).push(mtx().copy(dummy.matrix));
       this.colliders.push({ minX: tx - 0.5, maxX: tx + 0.5, minZ: tz - 0.5, maxZ: tz + 0.5, minY: ty, maxY: ty + 5, isClimbable: false });
     }
-    // mountain-foot pine belt (outside the playable radius: visual only)
+    // mountain-foot pine belt (outside the playable radius: visual only, no shadow pass cost!)
+    const outerPines = [];
     const belt = coarse ? 70 : 220;
     for (let i = 0; i < belt; i++) {
       const a = rand() * Math.PI * 2;
@@ -2671,10 +2736,11 @@ class AsgardWorld {
       dummy.rotation.set(0, rand() * Math.PI * 2, 0);
       dummy.scale.set(ts, ts * (0.95 + rand() * 0.4), ts);
       dummy.updateMatrix();
-      pines.push(mtx().copy(dummy.matrix));
+      outerPines.push(mtx().copy(dummy.matrix));
     }
-    this._instanceGLB('prop_tree_lite', broad);
+    this._instanceGLB('prop_tree_lite', broad, !coarse);
     this._instanceGLB('prop_pine_tree', pines, !coarse);
+    this._instanceGLB('prop_pine_tree', outerPines, false);
   }
 
   // =========================================================================

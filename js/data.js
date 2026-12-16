@@ -10,7 +10,7 @@
 
 window.GODWARS_DATA = {
   MATCH_CONFIG: {
-    totalPlayers: 32,
+    totalPlayers: 16,
     islandRadius: 240,
     dropshipHeight: 215,
     dropshipSpeed: 28,

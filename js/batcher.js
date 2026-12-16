@@ -80,39 +80,53 @@
 
     const v3 = new THREE.Vector3();
     const nMat = new THREE.Matrix3();
+    const posArr = arrays.position;
+    const norArr = arrays.normal;
+    const uvArr = arrays.uv;
+    const colArr = arrays.color;
     let vOff = 0, iOff = 0;
     list.forEach(m => {
       const g = m.geometry;
       const pos = g.attributes.position;
       const nor = g.attributes.normal;
+      const uv = g.attributes.uv;
+      const col = g.attributes.color;
+      const kPos = denorm(pos);
+      const kNor = nor ? denorm(nor) : 1;
+      const kUv = uv ? denorm(uv) : 1;
+      const kCol = col ? denorm(col) : 1;
       m.updateWorldMatrix(true, false);
       const mw = m.matrixWorld;
       nMat.getNormalMatrix(mw);
-      for (let i = 0; i < pos.count; i++) {
-        v3.fromBufferAttribute(pos, i).multiplyScalar(denorm(pos)).applyMatrix4(mw);
-        arrays.position.set([v3.x, v3.y, v3.z], (vOff + i) * 3);
-        if (arrays.normal) {
-          v3.fromBufferAttribute(nor, i).multiplyScalar(denorm(nor)).applyMatrix3(nMat).normalize();
-          arrays.normal.set([v3.x, v3.y, v3.z], (vOff + i) * 3);
+      const pCount = pos.count;
+      for (let i = 0; i < pCount; i++) {
+        const o3 = (vOff + i) * 3;
+        v3.fromBufferAttribute(pos, i).multiplyScalar(kPos).applyMatrix4(mw);
+        posArr[o3] = v3.x; posArr[o3 + 1] = v3.y; posArr[o3 + 2] = v3.z;
+        if (norArr && nor) {
+          v3.fromBufferAttribute(nor, i).multiplyScalar(kNor).applyMatrix3(nMat).normalize();
+          norArr[o3] = v3.x; norArr[o3 + 1] = v3.y; norArr[o3 + 2] = v3.z;
         }
-        if (arrays.uv) {
-          const uv = g.attributes.uv, k = denorm(uv);
-          arrays.uv[(vOff + i) * 2] = uv.getX(i) * k;
-          arrays.uv[(vOff + i) * 2 + 1] = uv.getY(i) * k;
+        if (uvArr && uv) {
+          const o2 = (vOff + i) * 2;
+          uvArr[o2] = uv.getX(i) * kUv;
+          uvArr[o2 + 1] = uv.getY(i) * kUv;
         }
-        if (arrays.color) {
-          const c = g.attributes.color, k = denorm(c);
-          arrays.color.set([c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k], (vOff + i) * 3);
+        if (colArr && col) {
+          colArr[o3] = col.getX(i) * kCol;
+          colArr[o3 + 1] = col.getY(i) * kCol;
+          colArr[o3 + 2] = col.getZ(i) * kCol;
         }
       }
       if (g.index) {
-        for (let i = 0; i < g.index.count; i++) index[iOff + i] = g.index.getX(i) + vOff;
-        iOff += g.index.count;
+        const idxCount = g.index.count;
+        for (let i = 0; i < idxCount; i++) index[iOff + i] = g.index.getX(i) + vOff;
+        iOff += idxCount;
       } else {
-        for (let i = 0; i < pos.count; i++) index[iOff + i] = i + vOff;
-        iOff += pos.count;
+        for (let i = 0; i < pCount; i++) index[iOff + i] = i + vOff;
+        iOff += pCount;
       }
-      vOff += pos.count;
+      vOff += pCount;
     });
     attrNames.forEach(n => out.setAttribute(n, new THREE.BufferAttribute(arrays[n], sizes[n])));
     out.setIndex(new THREE.BufferAttribute(index, 1));

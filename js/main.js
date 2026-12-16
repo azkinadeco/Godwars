@@ -1363,7 +1363,7 @@ class GodWarsGame {
     if (elSquad) {
       elSquad.innerHTML = this.gameMode === 'trios'
         ? `<span>PICK 1: <b>YOU (${h.name})</b></span><span>PICK 2: <b>ALLY (${a1.toUpperCase()})</b></span><span>PICK 3: <b>ALLY (${a2.toUpperCase()})</b></span>`
-        : `<span>SOLO CONTENDER: <b>YOU (${h.name})</b> • 32 PLAYERS FFA</span>`;
+        : `<span>SOLO CONTENDER: <b>YOU (${h.name})</b> • 16 PLAYERS FFA</span>`;
     }
   }
 
@@ -1693,9 +1693,9 @@ class GodWarsGame {
         if (isAlly) this.allies.push(bot);
       }
     } else {
-      // SURVIVAL ROYALE: 32 TOTAL CONTENDERS (1 Player + 31 AI Gods!)
+      // SURVIVAL ROYALE: 16 TOTAL CONTENDERS (1 Player + 15 AI Gods!)
       const isTrios = this.gameMode === 'trios';
-      const botCount = Math.max(15, (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32) - 1);
+      const botCount = Math.max(15, (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 16) - 1);
       for (let i = 0; i < botCount; i++) {
         const isAlly = isTrios && (i === 0 || i === 1);
         const teamId = isAlly ? 0 : isTrios ? (Math.floor((i - 2) / 3) + 1) : (i + 1);
@@ -1764,6 +1764,10 @@ class GodWarsGame {
 
     this.syncMobileHUDVisibility();
     document.body.classList.toggle('mobile-mode', this.forceMobileUI);
+    // Pre-compile WebGL shaders behind the loading overlay to prevent first-look/first-shot stutter!
+    if (this.renderer && typeof this.renderer.compile === 'function') {
+      try { this.renderer.compile(this.scene, this.camera); } catch (e) {}
+    }
     if (loadOverlay) {
       if (loadFill) loadFill.style.width = '100%';
       setTimeout(() => loadOverlay.classList.add('hidden'), 240);
@@ -1801,7 +1805,7 @@ class GodWarsGame {
     const champNameEl = document.getElementById('intro-champ-name');
     const champSubEl = document.getElementById('intro-champ-sub');
     if (champNameEl) champNameEl.textContent = `${hData.classIcon} YOU (${hData.name}) & SQUAD`;
-    if (champSubEl) champSubEl.textContent = `MODE: ${this.gameMode.toUpperCase()} ROYALE • 32 CONTENDERS • ASGARD ISLAND`;
+    if (champSubEl) champSubEl.textContent = `MODE: ${this.gameMode.toUpperCase()} ROYALE • ${(window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 16)} CONTENDERS • ASGARD ISLAND`;
 
     overlay.classList.remove('hidden');
     window.SFX.announce('This is your Champion Squad. Prepare for Bifrost launch.');
@@ -4025,37 +4029,9 @@ class GodWarsGame {
       const fps = Math.round(this.fpsFrames / this.fpsTimer);
       if (!this._fpsEl) this._fpsEl = document.getElementById('hud-fps');
       if (this._fpsEl) this._fpsEl.textContent = `${fps} FPS`;
-      // Universal Adaptive Performance Governor (Desktop + Mobile): eliminates sustained lag automatically
-      const userQuality = (this.gfx && this.gfx.quality) || 'auto';
-      if (this.matchActive && (userQuality === 'auto' || this.forceMobileUI) && this.renderer) {
-        if (fps < 38) {
-          this._lowFpsStreak = (this._lowFpsStreak || 0) + 1;
-          if (this._lowFpsStreak >= 2) {
-            this._lowFpsStreak = 0;
-            this._adaptiveLevel = (this._adaptiveLevel || 0) + 1;
-            if (this._adaptiveLevel === 1 && this.post && this.post.enabled) {
-              this.post.setEnabled(false);
-              if (this._lv4DirtyMaterials) this._lv4DirtyMaterials();
-            } else if (this._adaptiveLevel <= 2) {
-              if (this.renderer.getPixelRatio() > 0.85) {
-                this.renderer.setPixelRatio(0.85);
-                this.renderer.setSize(window.innerWidth, window.innerHeight);
-              }
-              this._adaptiveShadowStride = 4;
-            } else if (this._adaptiveLevel === 3 && fps < 32) {
-              if (this.renderer.getPixelRatio() > 0.75) {
-                this.renderer.setPixelRatio(0.75);
-                this.renderer.setSize(window.innerWidth, window.innerHeight);
-              }
-              if (this.renderer.shadowMap.enabled) {
-                this.renderer.shadowMap.enabled = false;
-                if (this._lv4DirtyMaterials) this._lv4DirtyMaterials();
-              }
-            }
-          }
-        } else {
-          this._lowFpsStreak = 0;
-        }
+      // Keep full visual quality (PostFX & shadows intact); only cap extreme mobile DPR if needed
+      if (this.forceMobileUI && this.matchActive && fps < 30 && this.renderer && this.renderer.getPixelRatio() > 0.85) {
+        this.renderer.setPixelRatio(0.85);
       }
       this.fpsFrames = 0;
       this.fpsTimer = 0;
@@ -4124,12 +4100,18 @@ class GodWarsGame {
     } else if (this.isFiringRange) {
       this.world.updateRingVisual(0, 0, this.world.islandRadius, this.matchTime, dt);
     }
-    // P0-3: Follow Player with Tight Directional Sun Shadow Camera for Crisp Shadows Everywhere!
+    // P0-3: Follow Player with Texel-Snapped Tight Directional Sun Shadow Camera (Crisp, Zero Shadow Shimmer!)
     if (this.world && this.world.sunLight && this.player) {
       const pp = this.player.position;
-      this.world.sunLight.position.set(pp.x + 55, pp.y + 92, pp.z + 48);
-      this.world.sunLight.target.position.set(pp.x, pp.y, pp.z);
-      this.world.sunLight.target.updateMatrixWorld();
+      const sx = Math.round(pp.x * 0.5) * 2;
+      const sy = Math.round(pp.y * 0.5) * 2;
+      const sz = Math.round(pp.z * 0.5) * 2;
+      if (this._sunSnapX !== sx || this._sunSnapY !== sy || this._sunSnapZ !== sz) {
+        this._sunSnapX = sx; this._sunSnapY = sy; this._sunSnapZ = sz;
+        this.world.sunLight.position.set(sx + 55, sy + 92, sz + 48);
+        this.world.sunLight.target.position.set(sx, sy, sz);
+        this.world.sunLight.target.updateMatrixWorld();
+      }
     }
     this.updateHUD(dt);
     // Throttle 2D Canvas minimap redraw to 15Hz (66ms) — saves ~75% Canvas 2D main-thread work!
@@ -4639,20 +4621,13 @@ class GodWarsGame {
       const backOff = new THREE.Vector3(Math.sin(p.yaw) * shoulderDist, (kn ? 0.55 : p.isSliding ? 0.15 : 0.32) - p.pitch * 1.1, Math.cos(p.yaw) * shoulderDist);
       const desiredCam = headPivot.clone().add(rightOff).add(backOff);
 
-      // P1-1 FIXED: 3rd-Person Camera Wall-Collision Raycast so camera NEVER clips behind walls!
+      // P1-1 FIXED: O(1) DDA Spatial-Grid 3rd-Person Camera Wall-Collision (0 allocations vs 4,500 Box3 allocs/frame!)
       const camDir = desiredCam.clone().sub(headPivot);
       let camDist = camDir.length();
       if (camDist > 0.1) {
         camDir.normalize();
-        const camRay = new THREE.Ray(headPivot, camDir);
-        const hitPt = new THREE.Vector3();
-        for (const c of this.world.colliders) {
-          if (c.isDoor && !c.active) continue;
-          if (camRay.intersectBox(new THREE.Box3(new THREE.Vector3(c.minX, c.minY, c.minZ), new THREE.Vector3(c.maxX, c.maxY, c.maxZ)), hitPt)) {
-            const d = headPivot.distanceTo(hitPt);
-            if (d < camDist) camDist = Math.max(0.55, d - 0.35);
-          }
-        }
+        const hitDist = this.world.raycastSolids(headPivot.x, headPivot.y, headPivot.z, camDir.x, camDir.y, camDir.z, camDist);
+        if (hitDist < camDist) camDist = Math.max(0.55, hitDist - 0.35);
         desiredCam.copy(headPivot).addScaledVector(camDir, camDist);
       }
       this.camera.position.copy(desiredCam);
@@ -4690,8 +4665,11 @@ class GodWarsGame {
     const adsTargetFov = (wep.data.adsFov || 55) * opticTier.zoomMult;
     const baseTargetFov = p.isADS && !p.knocked ? adsTargetFov : (p.isSprinting || p.isSliding || p.ziplining || p.skydiving ? this.fov + 10 : this.fov);
     const targetFov = baseTargetFov + (this.fovKick || 0);
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 14);
-    this.camera.updateProjectionMatrix();
+    const nextFov = this.camera.fov + (targetFov - this.camera.fov) * Math.min(1, dt * 14);
+    if (Math.abs(nextFov - this.camera.fov) > 0.015) {
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     // First-person viewmodel motion (js/anim.js ViewAnim): spring-driven bob, sprint carry, jump/land,
     // slide tilt, ADS, look sway, recoil, reload w/ magazine, melee, inspect + first-person healing hands.
@@ -5036,7 +5014,7 @@ class GodWarsGame {
         if (b.alive) { aliveBots++; livingTeams.add(b.teamId); }
       }
       const totalAlive = this.isFiringRange ? 6 : aliveBots + (p.alive ? 1 : 0);
-      const totalCap = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32);
+      const totalCap = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 16);
       setTxt('hud-squads-count', this.isFiringRange ? '1' : `${livingTeams.size}`);
       setTxt('hud-alive-count', this.isOnline && window.NET ? `${window.NET.remotes.size + 1} ONLINE` : this.isFiringRange ? 'TRAINING' : `${totalAlive}/${totalCap}`);
       setTxt('hud-kills-count', p.kills);
@@ -5274,6 +5252,24 @@ class GodWarsGame {
       this.updateVisualSoundRadar();
       this.updateSmartHealSuggestion();
       this.updateHudV4Badges();
+
+      // Apex-style POI Zone Entry Callout (with Loot Tier badge, zero overhead at 10Hz)
+      if (!this.isClassicMode && !this.isFiringRange && !p.inDropship && !p.skydiving && window.GODWARS_DATA && window.GODWARS_DATA.POIS) {
+        let curPoi = null;
+        for (let i = 0; i < window.GODWARS_DATA.POIS.length; i++) {
+          const poi = window.GODWARS_DATA.POIS[i];
+          const dx = p.position.x - poi.x, dz = p.position.z - poi.z;
+          if (dx * dx + dz * dz <= poi.radius * poi.radius) { curPoi = poi; break; }
+        }
+        const curId = curPoi ? curPoi.id : null;
+        if (curId && curId !== this._lastPoiZoneId) {
+          this._lastPoiZoneId = curId;
+          const highTier = curPoi.id === 'valhalla' || curPoi.id === 'forge' || curPoi.id === 'bifrost';
+          this.showBanner(`📍 ${curPoi.name.toUpperCase()} • ${highTier ? 'HIGH-TIER LOOT' : 'MID-TIER LOOT'}`, curPoi.color || '#fbbf24');
+        } else if (!curId) {
+          this._lastPoiZoneId = null;
+        }
+      }
     }
 
     // BATCH 7: Live Firing Range Accuracy & Headshot Stat Update
@@ -5848,7 +5844,7 @@ class GodWarsGame {
 
     if (modal && title && subtitle && stats) {
       modal.classList.remove('hidden');
-      const totalContenders = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 32);
+      const totalContenders = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 16);
       if (isChampion) {
         title.textContent = this.isClassicMode ? 'ASGARD VICTORY (5v5)' : 'CHAMPION OF ASGARD';
         title.style.color = '#fbbf24';

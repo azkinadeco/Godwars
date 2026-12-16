@@ -25,12 +25,12 @@
   const QUALITY = {
     low:    { label: 'Low',    dpr: 0.75, shadows: 0,    post: false, fog: 0.62, density: 'low',  fx: 'low',  aa: false,
       desc: 'Fastest. No shadows or bloom, 0.75x pixels, shorter view distance, fewer trees, props and particles.' },
-    medium: { label: 'Medium', dpr: 0.9,  shadows: 1024, post: false, fog: 0.82, density: 'low',  fx: 'full', aa: true,
-      desc: 'Balanced for phones & laptops. Crisp shadows, 0.9x pixels, standard view distance, lighter foliage.' },
-    high:   { label: 'High',   dpr: 1.0,  shadows: 1024, post: true,  fog: 1.0,  density: 'full', fx: 'full', aa: true,
-      desc: 'Crisp HDR bloom, sharp shadows & full foliage tuned for locked 60 FPS.' },
-    ultra:  { label: 'Ultra',  dpr: 1.5,  shadows: 2048, post: true,  fog: 1.2,  density: 'full', fx: 'full', aa: true,
-      desc: 'Max visuals: up to 1.5x pixels, 2K soft shadows, longest view distance. Dedicated GPUs.' }
+    medium: { label: 'Medium', dpr: 1.0,  shadows: 1024, post: false, fog: 0.82, density: 'low',  fx: 'full', aa: true,
+      desc: 'Balanced for phones. Soft shadows, 1x pixels, standard view distance, lighter foliage.' },
+    high:   { label: 'High',   dpr: 1.25, shadows: 1536, post: true,  fog: 1.0,  density: 'full', fx: 'full', aa: true,
+      desc: 'Crisp HDR bloom, sharp shadows & full foliage tuned for smooth 60 FPS.' },
+    ultra:  { label: 'Ultra',  dpr: 2.0,  shadows: 4096, post: true,  fog: 1.2,  density: 'full', fx: 'full', aa: true,
+      desc: 'Everything maxed: up to 2x pixels, 4K shadow map, longest view distance. Desktop GPUs.' }
   };
   const loadGfx = () => {
     let g = {};
@@ -379,8 +379,8 @@
 
   const shortRole = (h) => String(h.role || '').split('/')[0].trim();
   const MODE_DESC = {
-    trios: 'Squads of 3 · 32 contenders · last squad standing',
-    solos: 'Every god for themself · 32 contenders',
+    trios: 'Squads of 3 · 16 contenders · last squad standing',
+    solos: 'Every god for themself · 16 contenders',
     classic: '5 vs 5 TDM · tight Apex/PB arena · first to 40 kills',
     firing_range: 'Practice range · test weapons and abilities',
     online: 'Play live with friends in a shared room'
