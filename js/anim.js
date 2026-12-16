@@ -144,9 +144,8 @@
       UAs: 'UpperArm' + sSide, FAs: 'Forearm' + sSide, Hs: 'Hand' + sSide,
       ThA: 'ThighL', ShA: 'ShinL', FtA: 'FootL', ThB: 'ThighR', ShB: 'ShinR', FtB: 'FootR'
     };
-    // rest pose from the never-animated cached source scene (supports hero costumes like hero_valkyrie_barbie!)
-    const cacheKey = ud.glbAssetName || ('hero_' + ud.heroId);
-    const cache = window.ModelFactory && window.ModelFactory._glbCache && (window.ModelFactory._glbCache[cacheKey] || window.ModelFactory._glbCache['hero_' + ud.heroId]);
+    // rest pose from the never-animated cached source scene
+    const cache = window.ModelFactory && window.ModelFactory._glbCache && window.ModelFactory._glbCache['hero_' + ud.heroId];
     const srcBones = {};
     if (cache && cache.scene) cache.scene.traverse(o => { if (o.isBone && !srcBones[o.name]) srcBones[o.name] = o; });
 
