@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap" />
-  <link rel="stylesheet" href="css/style.css?v=20261126a" />
+  <link rel="stylesheet" href="css/style.css?v=20261222b" />
 </head>
 <body>
   <!-- Full-Screen 3D WebGL Main Canvas (Renders Both 3D Trio Squad Lobby Stage & 3D Asgard Battle Royale) -->
@@ -737,6 +737,7 @@
       <div style="display:flex;flex-direction:column;gap:8px;text-align:left;font-size:12px;">
         <label class="setting-row"><span>Sensitivity</span><input type="range" id="qs-sensitivity" min="0.4" max="2.5" step="0.1" value="1.0" /></label>
         <label class="setting-row"><span>Touch Button Size</span><input type="range" id="qs-touch-scale" min="0.75" max="1.25" step="0.05" value="1.0" /></label>
+        <label class="setting-row"><span>Touch Button Opacity</span><input type="range" id="qs-touch-opacity" min="0.35" max="1" step="0.05" value="0.8" /></label>
         <label class="setting-row"><span>Mobile Aim Assist</span><input type="checkbox" id="qs-aim-assist" checked /></label>
         <label class="setting-row"><span>Mobile Auto-Fire</span><input type="checkbox" id="qs-auto-fire" /></label>
         <label class="setting-row"><span>Auto-Loot & Auto-Doors</span><input type="checkbox" id="qs-auto-loot" checked /></label>
@@ -763,17 +764,17 @@
   <script src="js/vendor/GLTFLoader.js"></script>
   <script src="js/data.js?v=20261202c"></script>
   <script src="js/audio.js?v=20261202c"></script>
-  <script src="js/models.js?v=20261202c"></script>
-  <script src="js/anim.js?v=20261202c"></script>
-  <script src="js/world.js?v=20261202c"></script>
+  <script src="js/models.js?v=20261222b"></script>
+  <script src="js/anim.js?v=20261222b"></script>
+  <script src="js/world.js?v=20261222b"></script>
   <script src="js/post.js?v=20261202c"></script>
-  <script src="js/batcher.js?v=20261222a"></script>
-  <script src="js/perf.js?v=20261222a"></script>
-  <script src="js/combat.js?v=20261202c"></script>
-  <script src="js/ai.js?v=20261202c"></script>
+  <script src="js/batcher.js?v=20261222b"></script>
+  <script src="js/perf.js?v=20261222b"></script>
+  <script src="js/combat.js?v=20261222b"></script>
+  <script src="js/ai.js?v=20261222b"></script>
   <script src="js/net.js?v=20261202c"></script>
-  <script src="js/main.js?v=20261202c"></script>
-  <script src="js/lobby.js?v=20261202c"></script>
+  <script src="js/main.js?v=20261222b"></script>
+  <script src="js/lobby.js?v=20261222b"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

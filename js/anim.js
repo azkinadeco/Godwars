@@ -1174,7 +1174,8 @@
 
       // ---------------- melee: Point Blank (PB)-style 3-hit snappy combo (Slash L -> Cross Slash R -> Heavy Stab!)
       if (ud.meleeMesh) {
-        const showHeirloom = !!(p.meleeTimer > 0 || p.holstered);
+        // holstered/unarmed melee is drawn by the fists rig (_updateFists); the heirloom is for armed melee
+        const showHeirloom = !!(p.meleeTimer > 0 && !p.holstered);
         ud.meleeMesh.visible = showHeirloom;
         if (p.meleeTimer > 0) {
           const totalDur = p._meleeDur || 0.36;
@@ -1224,12 +1225,79 @@
           if (m > 0.15 && m < 0.28 && !st._meleeVox) { st._meleeVox = true; if (window.SFX && window.SFX.playVoice) window.SFX.playVoice('effort', { hero: p.heroId, vol: 0.7 }); }
         } else {
           st._meleeVox = false;
-          if (p.holstered) { ud.meleeMesh.rotation.y += dt * 4.5; ud.meleeMesh.position.set(0.0, -0.02, -0.25); }
+
         }
       }
 
       // ---------------- first-person healing hands
       this._updateHeal(game, p, healing, healT, dt, t);
+      // ---------------- holstered / unarmed: raised fists (replaces the floating heirloom)
+      this._updateFists(game, p, healing, inp, dt, t);
+    },
+
+    _updateFists(game, p, healing, inp, dt, t) {
+      const st = this.st, vm = game.activeViewmodel;
+      const want = !!(p.holstered && p.alive !== false && !p.knocked && !p.skydiving && !healing &&
+        game.viewmodelHolder && game.viewmodelHolder.visible);
+      st.fistAlpha = damp(st.fistAlpha || 0, want ? 1 : 0, want ? 9 : 16, dt);
+      if (!st.fists) {
+        if (!want) return;
+        const g = new THREE.Group();
+        game.camera.add(g);
+        st.fists = { root: g, armL: null, armR: null, src: null };
+      }
+      const F = st.fists;
+      if (vm && F.src !== vm && vm.userData.leftArmGroup) {
+        if (F.armL) F.root.remove(F.armL);
+        if (F.armR) F.root.remove(F.armR);
+        F.armL = vm.userData.leftArmGroup.clone(true);
+        F.armR = vm.userData.rightArmGroup.clone(true);
+        F.armL.visible = F.armR.visible = true;
+        F.armL.userData.hand0 = F.armL.children[0].position.clone();
+        F.armR.userData.hand0 = F.armR.children[0].position.clone();
+        F.armR.userData.fdir = new THREE.Vector3(0.35, -0.55, 0.75).normalize();  // == buildHand forearmDir (models.js)
+        F.armL.userData.fdir = new THREE.Vector3(-0.72, -0.52, 0.46).normalize();
+        F.root.add(F.armL, F.armR);
+        F.src = vm;
+      }
+      const a = st.fistAlpha;
+      F.root.visible = a > 0.02 && !!F.armL;
+      if (!F.root.visible) return;
+      // roll: twist about the arm's own forearm axis so the grip-curled hand shows its knuckles (a fist)
+      const place = (arm, h0, x, y, z, rx, ry, rz, roll) => {
+        _fq1.setFromEuler(_fe1.set(rx, ry, rz));
+        _fq2.setFromAxisAngle(arm.userData.fdir, roll || 0);
+        arm.quaternion.copy(_fq1).multiply(_fq2);
+        _v1.copy(h0).applyQuaternion(arm.quaternion);
+        arm.position.set(x - _v1.x, y - _v1.y, z - _v1.z);
+      };
+      const T = VA.FIST;
+      // locomotion: breathing at rest, alternating pump when running (stronger when sprinting)
+      const run = clamp(inp.inputLen || 0, 0, 1) * (p.grounded === false ? 0.3 : 1);
+      const spr = p.isSprinting && !p.isSliding ? 1 : 0;
+      st.fistPh = (st.fistPh || 0) + dt * (2 + run * (7 + spr * 3.5));
+      const ph = st.fistPh, amp = run * (0.012 + spr * 0.022);
+      const breathe = Math.sin(t * 1.7) * 0.004;
+      const swx = st.sway ? st.sway.x.x : 0, swy = st.sway ? st.sway.x.y : 0;
+      const R0 = T.r, L0 = T.l;
+      let rX = R0[0] + swx, rY = R0[1] + breathe + Math.sin(ph) * amp + swy, rZ = R0[2] + Math.cos(ph) * amp * 0.8;
+      let lX = L0[0] + swx, lY = L0[1] + breathe - Math.sin(ph) * amp + swy, lZ = L0[2] - Math.cos(ph) * amp * 0.8;
+      let rRx = R0[3] - spr * 0.25, rRy = R0[4], rRz = R0[5];
+      let lRx = L0[3] - spr * 0.25, lRy = L0[4], lRz = L0[5];
+      if (spr) { rY -= 0.03; lY -= 0.03; rX += 0.02; lX -= 0.02; }
+      // melee: jab (R) -> cross (L) -> uppercut (R), keyed to the shared melee timer
+      if (p.meleeTimer > 0) {
+        const m = clamp(1 - p.meleeTimer / (p._meleeDur || 0.36), 0, 1);
+        const step = p.meleeComboStep || 1;
+        const ext = sstep(0.08, 0.32, m) * (1 - sstep(0.55, 1, m));
+        if (step === 2) { lX = lerp(lX, -0.02, ext); lY = lerp(lY, -0.11, ext); lZ -= ext * 0.24; lRz -= ext * 0.5; rY -= ext * 0.02; }
+        else if (step === 3) { rX = lerp(rX, 0.03, ext); rY = lerp(rY, -0.07, ext); rZ -= ext * 0.16; rRx -= ext * 0.9; lY -= ext * 0.02; }
+        else { rX = lerp(rX, 0.02, ext); rY = lerp(rY, -0.11, ext); rZ -= ext * 0.26; rRz += ext * 0.35; lY -= ext * 0.02; }
+        if (m > 0.15 && m < 0.28 && !st._fistVox) { st._fistVox = true; if (window.SFX && window.SFX.playVoice) window.SFX.playVoice('effort', { hero: p.heroId, vol: 0.7 }); }
+      } else st._fistVox = false;
+      const drop = (1 - a) * -0.25;
+      place(F.armR, F.armR.userData.hand0, rX, rY + drop, rZ, rRx, rRy, rRz, R0[6]);
+      place(F.armL, F.armL.userData.hand0, lX, lY + drop, lZ, lRx, lRy, lRz, L0[6]);
     },
 
     _updateHeal(game, p, healing, ht, dt, t) {
@@ -1319,5 +1387,8 @@
     }
   };
   const _m4 = new THREE.Matrix4();
+  const _fq1 = new THREE.Quaternion(), _fq2 = new THREE.Quaternion(), _fe1 = new THREE.Euler();
+  // guard pose per hand: [x, y, z, rotX, rotY, rotZ, roll about forearm]
+  VA.FIST = { r: [0.13, -0.17, -0.37, -0.1, 0.1, -0.3, -1.8], l: [-0.12, -0.16, -0.39, -0.1, -0.1, 0.3, 1.8] };
   window.ViewAnim = VA;
 })();

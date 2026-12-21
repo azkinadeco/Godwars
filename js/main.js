@@ -679,6 +679,11 @@ class GodWarsGame {
       document.documentElement.style.setProperty('--touch-scale', String(this.touchScale));
       try { localStorage.setItem('godwars_touch_scale', String(this.touchScale)); } catch (err) {}
     });
+    bindQs('qs-touch-opacity', 'input', (e) => {
+      this.touchOpacity = parseFloat(e.target.value);
+      document.documentElement.style.setProperty('--touch-opacity', String(this.touchOpacity));
+      try { localStorage.setItem('godwars_touch_opacity', String(this.touchOpacity)); } catch (err) {}
+    });
     bindQs('qs-aim-assist', 'change', (e) => { this.mobileAimAssist = e.target.checked; });
     bindQs('qs-auto-fire', 'change', (e) => { this.mobileAutoFire = e.target.checked; });
     bindQs('qs-auto-loot', 'change', (e) => { this.mobileAutoLoot = e.target.checked; });
@@ -1064,6 +1069,11 @@ class GodWarsGame {
   initMobileCompatibilitySystem() {
     document.body.classList.toggle('mobile-mode', this.forceMobileUI);
     document.documentElement.style.setProperty('--touch-scale', String(this.touchScale));
+    // Touch buttons were hard to find on bright terrain at 48% opacity; default 80%, player adjustable.
+    let op = NaN;
+    try { op = parseFloat(localStorage.getItem('godwars_touch_opacity')); } catch (err) {}
+    this.touchOpacity = isFinite(op) ? Math.min(1, Math.max(0.35, op)) : 0.8;
+    document.documentElement.style.setProperty('--touch-opacity', String(this.touchOpacity));
 
     // Mandatory Landscape Guidance for iPhone 16 Plus & Mobile Phones
     const checkOrientation = () => {
@@ -1153,6 +1163,7 @@ class GodWarsGame {
       const setVal = (id, v, isCheck = false) => { const el = document.getElementById(id); if (el) { if (isCheck) el.checked = v; else el.value = v; } };
       setVal('qs-sensitivity', this.lookSensitivity);
       setVal('qs-touch-scale', this.touchScale);
+      setVal('qs-touch-opacity', this.touchOpacity || 0.8);
       setVal('qs-aim-assist', this.mobileAimAssist, true);
       setVal('qs-auto-fire', this.mobileAutoFire, true);
       setVal('qs-auto-loot', this.mobileAutoLoot, true);
@@ -1446,6 +1457,8 @@ class GodWarsGame {
     this._adaptiveLevel = 0;
     this._lowFpsStreak = 0;
     this._adaptiveShadowStride = 0;
+    this._gov = null; this._govDetail = 1; // performance governor restarts at full quality each match
+    if (window.GWPerf) window.GWPerf._lod = null; // drop references into the discarded scene
     // Free the previous match's GPU buffers (every match leaked ~1,200 geometries before).
     const oldChildren = this.scene.children.slice();
     oldChildren.forEach(ch => {
@@ -3077,27 +3090,27 @@ class GodWarsGame {
   useReplicator(rep) {
     const p = this.player;
     if (!p) return;
-    window.SFX.playEvoUpgrade();
-    p.damageDealt += 150;
-    const tiers = window.GODWARS_DATA.EVO_TIERS;
-    for (let tLvl = 5; tLvl >= 2; tLvl--) {
-      const prevThreshold = tiers[tLvl - 1] ? tiers[tLvl - 1].nextThreshold : 9999;
-      if (p.damageDealt >= prevThreshold && p.shieldTier < tLvl) {
-        p.shieldTier = tLvl;
-        p.maxShield = tiers[tLvl].maxShield;
-        break;
-      }
-    }
-    p.shield = p.maxShield;
-    p.heals.shield_battery += 2;
+    // Was: unlimited, free, instant Mythic gold gun + all Lv4 attachments + Evo jump + 150 fake damage.
+    // One craft per replicator per match: +1 attachment tier (max Lv3, gold stays a care-package
+    // reward), a full shield recharge and 2 batteries. Evo armour still levels only by dealing damage.
+    if (!rep.usedBy) rep.usedBy = new Set();
+    if (rep.usedBy.has('player')) { this.showBanner('REPLICATOR ALREADY USED • FIND ANOTHER ONE', '#94a3b8'); return; }
+    if (p.unarmed) { this.showBanner('REPLICATOR NEEDS A WEAPON TO UPGRADE • LOOT ONE FIRST', '#fbbf24'); return; }
     const curWep = p.weapons[p.activeSlot];
-    curWep.isMythicGold = true;
-    curWep.attachments = { barrel: 4, mag: 4, optic: 4, hopup: 4 };
+    if (!curWep) return;
+    rep.usedBy.add('player');
+    window.SFX.playEvoUpgrade();
+    const att = curWep.attachments || (curWep.attachments = { barrel: 0, mag: 0, optic: 0, hopup: 0 });
+    let raised = 0;
+    for (const k of ['barrel', 'mag', 'optic', 'hopup']) {
+      if ((att[k] || 0) < 3) { att[k] = (att[k] || 0) + 1; raised++; }
+    }
     this.recalcWeaponAttachmentStats(curWep);
-    curWep.mag = curWep.maxMag;
-    curWep.reserve += curWep.maxMag * 3;
+    curWep.reserve += curWep.maxMag * 2;
+    p.shield = p.maxShield;
+    p.heals.shield_battery = (p.heals.shield_battery || 0) + 2;
     this.equipViewmodelWeapon();
-    this.showBanner(`REPLICATOR CRAFTED: ★ MYTHIC LV4 ATTACHMENTS ON ${curWep.data.divineName} + ${tiers[p.shieldTier].name}!`, '#2dd4bf');
+    this.showBanner(raised ? `REPLICATOR: ${curWep.data.baseName} ATTACHMENTS +1 TIER • SHIELDS RECHARGED` : `REPLICATOR: SHIELDS RECHARGED • +2 BATTERIES`, '#2dd4bf');
   }
 
   useSurveyBeacon(beacon) {
@@ -4099,8 +4112,12 @@ class GodWarsGame {
     }
 
     if (window.GWPerf && this.world && ((this._gwCullTick = (this._gwCullTick || 0) + 1) % 10 === 0)) {
-      window.GWPerf.cullInteractables(this.world, this.camera.position);
+      const LOOT_RANGE = { low: 55, medium: 70, high: 95, ultra: 130 };
+      window.GWPerf.cullInteractables(this.world, this.camera.position, LOOT_RANGE[this.qualityPreset] || 95);
       window.GWPerf.botShadowLOD(this.bots, this.camera.position);
+      const DETAIL = { low: 55, medium: 85, high: 140, ultra: 220 };
+      const fogFar = this.scene.fog && this.scene.fog.far ? this.scene.fog.far : this.camera.far;
+      window.GWPerf.updateDetailLOD(this.scene, this.camera.position, (DETAIL[this.qualityPreset] || 140) * (this._govDetail || 1), fogFar * 1.02);
     }
     this.bots.forEach(bot => bot.update(dt, this.matchTime));
     if (window.HeroAnim) window.HeroAnim.updateActors(this, dt); // procedural bodies, vocals, death falls
@@ -4907,6 +4924,9 @@ class GodWarsGame {
         this.nearestGroundLoot = gl;
       }
     }
+    // Doors auto-slide on approach, so when loot is the closer target, E/the prompt must take the loot
+    // (previously loot placed beside a doorway could not be picked up: E kept closing the door).
+    if (this.nearestDoor && this.nearestGroundLoot && bestGroundDist <= bestDoorDist) this.nearestDoor = null;
 
     this.nearestReplicator = null;
     for (const rep of (this.world.replicators || [])) {
@@ -5394,8 +5414,9 @@ class GodWarsGame {
       promptHtml = pr(`Loot <b style="color:${glWep.color}">${glWep.baseName}</b>`);
       mobileBtnText = 'LOOT';
     } else if (this.nearestReplicator) {
-      promptHtml = pr('Craft', '#5eead4');
-      mobileBtnText = 'CRAFT';
+      const used = this.nearestReplicator.usedBy && this.nearestReplicator.usedBy.has('player');
+      promptHtml = used ? pr('Replicator used', '#94a3b8') : pr(this.player.unarmed ? 'Craft (needs weapon)' : 'Craft upgrade', '#5eead4');
+      mobileBtnText = used ? 'USED' : 'CRAFT';
     } else if (this.nearestBeacon) {
       promptHtml = pr('Scan beacon', '#7dd3fc');
       mobileBtnText = 'SCAN';

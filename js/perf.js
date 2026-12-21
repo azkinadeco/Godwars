@@ -266,6 +266,51 @@
       }
     },
 
+    // Distance LOD for static scenery. Snapshot every frozen mesh (static by construction: nothing in
+    // game state moves it) with its world bounding sphere, then hide it past a range that grows with
+    // its size: small clutter drops out first, big blocks only past the fog where they are invisible.
+    // Hidden via layers (mask 0), never `visible`, so game code that toggles visibility is unaffected.
+    buildDetailLOD(scene, actorRoots) {
+      const prev = this._lod;
+      if (prev) for (const it of prev.items) { it.o.layers.mask = 1; it.o._gwLodHid = false; }
+      const dynA = dynamicSet(actorRoots || []);
+      const items = [];
+      const visit = (o) => {
+        if (dynA.has(o) || o.isCamera) return;
+        if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.frustumCulled !== false && !o.matrixAutoUpdate && o.geometry) {
+          const g = o.geometry;
+          if (!g.boundingSphere) g.computeBoundingSphere();
+          if (g.boundingSphere && isFinite(g.boundingSphere.radius)) {
+            _sphere.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
+            items.push({ o, x: _sphere.center.x, y: _sphere.center.y, z: _sphere.center.z, r: _sphere.radius });
+          }
+        }
+        for (let i = 0; i < o.children.length; i++) visit(o.children[i]);
+      };
+      for (let i = 0; i < scene.children.length; i++) visit(scene.children[i]);
+      this._lod = { scene, items };
+      return items.length;
+    },
+
+    // detail: metres at which ~1 m clutter disappears; far: hard limit for everything (fog end).
+    updateDetailLOD(scene, camPos, detail, far) {
+      const L = this._lod;
+      if (!L || L.scene !== scene || !camPos) return 0;
+      let hidden = 0;
+      const items = L.items;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const dx = it.x - camPos.x, dy = it.y - camPos.y, dz = it.z - camPos.z;
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz) - it.r;
+        const r = it.r;
+        const lim = r < 1.5 ? detail : r < 4 ? detail * 1.8 : r < 12 ? detail * 3 : far;
+        const hide = d > lim;
+        if (hide) hidden++;
+        if (it.o._gwLodHid !== hide) { it.o._gwLodHid = hide; it.o.layers.mask = hide ? 0 : 1; }
+      }
+      return hidden;
+    },
+
     // Free GPU buffers of a discarded match scene. Shared GLB-cache geometry is fine to dispose:
     // three.js re-uploads it on next use. Textures are kept (cached & reused across matches).
     disposeTree(root) {

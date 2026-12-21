@@ -2771,9 +2771,10 @@ body.mobile-mode #hud-screen .hv4-swap-tag .hv4-ico { width: 12px; height: 12px;
 
 /* ---- touch buttons: low-opacity glass rings with SVG glyphs ---- */
 body.mobile-mode #mobile-touch-controls .touch-btn.hv4-btn {
-  background: radial-gradient(circle at 50% 38%, rgba(255,255,255,.10), rgba(8,12,22,.20) 72%);
-  border: 1.5px solid rgba(255,255,255,.42); color: #f8fafc;
-  opacity: .48; box-shadow: none; font-size: 0; padding: 0;
+  /* dark glass so the white glyph reads on sky, sand and snow alike */
+  background: radial-gradient(circle at 50% 38%, rgba(255,255,255,.12), rgba(8,12,22,.46) 72%);
+  border: 1.5px solid rgba(255,255,255,.55); color: #f8fafc;
+  opacity: var(--touch-opacity, .8); box-shadow: 0 1px 6px rgba(0,0,0,.28); font-size: 0; padding: 0;
   transform: scale(var(--touch-scale, 1)); transition: opacity .08s, background .08s, border-color .08s;
 }
 body.mobile-mode #mobile-touch-controls .touch-btn.hv4-btn:active,
@@ -2782,15 +2783,16 @@ body.mobile-mode #mobile-touch-controls .touch-btn.hv4-btn.ripple-active {
   opacity: .95; background: rgba(255,255,255,.22); border-color: rgba(255,255,255,.85);
   box-shadow: 0 0 0 3px rgba(255,255,255,.10) !important; transform: scale(calc(var(--touch-scale, 1) * .93));
 }
-body.mobile-mode #mobile-touch-controls #btn-touch-fire.hv4-btn { opacity: .58; border: 2px solid rgba(253, 224, 71, .62); background: radial-gradient(circle at 50% 40%, rgba(248,113,113,.22), rgba(127,29,29,.22) 72%); }
+body.mobile-mode #mobile-touch-controls #btn-touch-fire.hv4-btn { opacity: calc(var(--touch-opacity, .8) + .1); border: 2px solid rgba(253, 224, 71, .8); background: radial-gradient(circle at 50% 40%, rgba(248,113,113,.42), rgba(127,29,29,.52) 72%); }
+body.mobile-mode #mobile-touch-controls .touch-btn.hv4-btn .hv4-ico { filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.75)); }
 body.mobile-mode #mobile-touch-controls #btn-touch-fire .hv4-ico { width: 46%; height: 46%; }
 body.mobile-mode #mobile-touch-controls #btn-touch-ult.hv4-btn { border-color: rgba(253, 224, 71, .55); }
-body.mobile-mode #mobile-touch-controls #btn-touch-ult.hv4-ready { opacity: .85; border-color: #fde047; color: #fde047; box-shadow: 0 0 10px rgba(253,224,71,.45); }
+body.mobile-mode #mobile-touch-controls #btn-touch-ult.hv4-ready { opacity: 1; border-color: #fde047; color: #fde047; box-shadow: 0 0 10px rgba(253,224,71,.45); }
 body.mobile-mode #mobile-touch-controls #btn-touch-tactical.hv4-btn { border-color: rgba(125, 211, 252, .6); }
 body.mobile-mode #mobile-touch-controls #btn-touch-tactical.hv4-cooling .hv4-ico,
 body.mobile-mode #mobile-touch-controls #btn-touch-ult:not(.hv4-ready) .hv4-ico { opacity: .45; }
 body.mobile-mode #mobile-touch-controls #btn-touch-heal.hv4-btn { border-color: color-mix(in srgb, var(--hv4-accent, #34d399) 70%, transparent); color: var(--hv4-accent, #34d399); }
-body.mobile-mode #mobile-touch-controls #btn-touch-heal.smart-glow { opacity: .8; box-shadow: 0 0 8px color-mix(in srgb, var(--hv4-accent, #38bdf8) 55%, transparent); border-color: var(--hv4-accent, #38bdf8) !important; }
+body.mobile-mode #mobile-touch-controls #btn-touch-heal.smart-glow { opacity: 1; box-shadow: 0 0 8px color-mix(in srgb, var(--hv4-accent, #38bdf8) 55%, transparent); border-color: var(--hv4-accent, #38bdf8) !important; }
 body.mobile-mode #mobile-touch-controls #btn-touch-grenade.hv4-btn { border-color: rgba(251, 146, 60, .6); }
 .hv4-badge {
   position: absolute; right: -3px; bottom: -3px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px;

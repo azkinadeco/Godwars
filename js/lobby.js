@@ -94,7 +94,8 @@
     this.qualityPreset = q; // combat.js treats 'low' (or a phone) as low-spec particles
     const mobile = this.detectMobile();
     const dev = window.devicePixelRatio || 1;
-    const dpr = Math.max(0.5, Math.min(dev, Q.dpr) * (this.gfx.scale || 1));
+    const baseDpr = Math.max(0.5, Math.min(dev, Q.dpr) * (this.gfx.scale || 1));
+    const dpr = Math.max(0.5, baseDpr * GOV_SCALE[(this.matchActive && this._gov && this._gov.level) || 0]);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     let dirty = false;
@@ -133,6 +134,36 @@
   };
 
   // =======================================================================
+  // PERFORMANCE GOVERNOR (Auto quality only)
+  // Phones throttle when hot and differ 5x in GPU power: instead of one fixed preset, watch the real
+  // frame time and trade resolution / shadow refresh / clutter distance for frame rate, then win
+  // it back once there is headroom. Pixel ratio changes are free (no shader recompiles).
+  // =======================================================================
+  const GOV_SCALE = [1, 0.85, 0.72, 0.62];
+  const GOV_SHADOW_STRIDE = [0, 4, 6, 8];
+  const GOV_DETAIL = [1, 0.85, 0.7, 0.6];
+  P.lv4Governor = function (now) {
+    if (!this.matchActive || !this.renderer || !this.gfx || this.gfx.quality !== 'auto' || document.hidden) return;
+    const g = this._gov || (this._gov = { level: 0, last: now, acc: 0, n: 0, since: now, good: 0 });
+    const dt = now - g.last; g.last = now;
+    if (dt <= 0 || dt > 250) return; // tab switch, GC hitch or loading stall: not a GPU signal
+    g.acc += dt; g.n++;
+    if (now - g.since < 2000) return;
+    const avg = g.acc / g.n; g.acc = 0; g.n = 0; g.since = now;
+    const budget = 1000 / ((this.gfx && this.gfx.fps) || 60);
+    if (avg > budget * 1.22 && g.level < GOV_SCALE.length - 1) { g.level++; g.good = 0; this.lv4ApplyGovernor(); }
+    else if (avg < budget * 1.06) { if (++g.good >= 4 && g.level > 0) { g.level--; g.good = 0; this.lv4ApplyGovernor(); } }
+    else g.good = 0;
+  };
+  P.lv4ApplyGovernor = function () {
+    const lv = (this._gov && this._gov.level) || 0;
+    this._adaptiveShadowStride = GOV_SHADOW_STRIDE[lv];
+    this._govDetail = GOV_DETAIL[lv];
+    this.applyQualityPreset();
+    console.info('[GW governor] level', lv, 'pixelRatio', this.renderer.getPixelRatio().toFixed(2));
+  };
+
+  // =======================================================================
   // FRAME CAP + PER-FRAME LOBBY FX
   // =======================================================================
   const oLoop = P.loop;
@@ -143,6 +174,7 @@
       return;
     }
     this._lv4Last = now;
+    this.lv4Governor(now);
     // Performance: throttle shadow-map re-renders in BOTH match & lobby (50-67% fewer shadow draw calls)
     if (this.renderer && this.renderer.shadowMap && this.renderer.shadowMap.enabled) {
       if (this.qualityPreset !== 'ultra') {

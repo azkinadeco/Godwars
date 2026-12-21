@@ -232,6 +232,9 @@
           if (window.GWPerf) {
             try { window.GWPerf.instanceRepeats(scene, [world, extra]); } catch (e) { console.warn('GWPerf instancing failed', e); }
             try { const n = window.GWPerf.freezeStatic(scene, [world], [extra]); console.info(`[GWPerf] froze ${n} static transforms`); } catch (e) { console.warn('GWPerf freeze failed', e); }
+            // Floor loot is ~0.5 m tall: its shadow is a few texels but costs ~8 shadow draws per item.
+            if (world && world.groundLoot) world.groundLoot.forEach(l => l.mesh && l.mesh.traverse(o => { o.castShadow = false; }));
+            try { const n = window.GWPerf.buildDetailLOD(scene, [extra]); console.info(`[GWPerf] distance LOD on ${n} meshes`); } catch (e) { console.warn('GWPerf LOD failed', e); }
           }
         };
         pass();
