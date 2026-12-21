@@ -33,9 +33,19 @@
     p90:    { r: [0, -0.09, 0.05], l: [0, -0.09, -0.14], mag: [0, 0.07, -0.06], magSize: [0.055, 0.035, 0.3], magTilt: 0 },
     kriss:  { r: [0, -0.07, 0.11], l: [0, -0.05, -0.27], mag: [0, -0.19, -0.05], magSize: [0.028, 0.2, 0.05], magTilt: 0.05 },
     uzi:    { r: [0, -0.08, 0.01], l: [0, -0.16, -0.03], mag: [0, -0.22, 0.02], magSize: [0.025, 0.16, 0.04], magTilt: -0.1 },
-    magnum: { r: [0, -0.09, 0.08], l: [-0.02, -0.12, 0.09], mag: [0, 0.01, -0.04], magSize: [0.03, 0.03, 0.03], magTilt: 0, revolver: true }
+    magnum: { r: [0, -0.09, 0.08], l: [-0.02, -0.12, 0.09], mag: [0, 0.01, -0.04], magSize: [0.03, 0.03, 0.03], magTilt: 0, revolver: true },
+    // anchors authored in tools/blender_generate_weapons_v2.py (build_shotgun / build_sniper / build_bazooka)
+    shotgun: { r: [0, -0.11, 0.11], l: [0, -0.035, -0.29], mag: [0, -0.03, -0.06], magSize: [0.021, 0.021, 0.05], magTilt: 0, revolver: true },
+    sniper:  { r: [0, -0.11, 0.11], l: [0, -0.04, -0.33], mag: [0, -0.08, -0.03], magSize: [0.038, 0.08, 0.08], magTilt: 0.05 },
+    bazooka: { r: [0, -0.11, 0.11], l: [0, -0.08, -0.27], mag: [0, 0.04, -0.62], magSize: [0.09, 0.09, 0.16], magTilt: 0 },
+    dual_kriss: { r: [0, -0.07, 0.11], l: [0, -0.05, -0.27], mag: [0, -0.19, -0.05], magSize: [0.028, 0.2, 0.05], magTilt: 0.05 }
   };
-  const TP_GUN_SCALE = { m4a1: 0.86, ak47: 0.84, p90: 0.95, kriss: 0.95, uzi: 1.0, magnum: 1.0 };
+  const VM_OFS = {
+    bazooka: { x: 0.03, y: -0.035, z: -0.2, ads: -0.2 },
+    sniper: { x: 0.0, y: -0.01, z: -0.08, ads: 0 },
+    shotgun: { x: 0.0, y: -0.005, z: -0.05, ads: -0.03 }
+  };
+  const TP_GUN_SCALE = { m4a1: 0.86, ak47: 0.84, p90: 0.95, kriss: 0.95, uzi: 1.0, magnum: 1.0, shotgun: 0.84, sniper: 0.76, bazooka: 0.8, dual_kriss: 0.95 };
 
   const BONES = ['Hips', 'Spine', 'Chest', 'Neck', 'Head', 'UAt', 'FAt', 'Ht', 'UAs', 'FAs', 'Hs', 'ThA', 'ShA', 'FtA', 'ThB', 'ShB', 'FtB'];
   const PARENT = [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15];
@@ -1053,6 +1063,9 @@
       else if (p.isSliding) { pos.set(0.15, -0.25, -0.54); rot.set(-0.04, 0.12, 0.26); }
       else { pos.set(0.19, -0.235, -0.58); rot.set(0, firingNow ? 0.0 : 0.05, 0); }
       if (p.isCrouching && !p.isADS) { pos.y += 0.01; rot.z += 0.05; }
+      // long guns sit further out so the stock / launcher venturi do not fill the lower-right screen
+      const vo = VM_OFS[wep.id];
+      if (vo) { if (p.isADS && !healing) pos.z += vo.ads; else { pos.x += vo.x; pos.y += vo.y; pos.z += vo.z; } }
       if (p.meleeTimer > 0) { pos.set(0.28, -0.48, -0.42); rot.set(-0.55, -0.35, 0.5); }
       if (p.holstered) { pos.set(0.19, -0.6, -0.5); rot.set(-0.6, 0, 0); }
 

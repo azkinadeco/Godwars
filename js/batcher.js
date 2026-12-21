@@ -226,7 +226,18 @@
         tries++;
         const pending = MF && MF._glbLoading ? Object.keys(MF._glbLoading).filter(k => MF._glbLoading[k] && !MF._glbCache[k]).length : 0;
         if (pending > 0 && tries < 40) { setTimeout(tick, 500); return; }
-        try { this.batch(scene, world, true, extraRoots ? extraRoots() : null); } catch (e) { console.warn('StaticBatcher deep pass failed', e); }
+        const pass = () => {
+          const extra = extraRoots ? extraRoots() : null;
+          try { this.batch(scene, world, true, extra); } catch (e) { console.warn('StaticBatcher deep pass failed', e); }
+          if (window.GWPerf) {
+            try { window.GWPerf.instanceRepeats(scene, [world, extra]); } catch (e) { console.warn('GWPerf instancing failed', e); }
+            try { const n = window.GWPerf.freezeStatic(scene, [world], [extra]); console.info(`[GWPerf] froze ${n} static transforms`); } catch (e) { console.warn('GWPerf freeze failed', e); }
+          }
+        };
+        pass();
+        // GLBs requested late (lazy props, kit dressing placed after collider checks) land after the
+        // first pass; sweep once more so they do not stay as one draw call each.
+        setTimeout(() => { if (!isAlive || isAlive()) pass(); }, 7000);
       };
       setTimeout(tick, 600);
     }

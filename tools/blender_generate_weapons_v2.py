@@ -31,9 +31,9 @@ ARGV = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 OUT_DIR = os.path.join(ROOT, 'assets', 'models')
 if '--out' in ARGV:
     OUT_DIR = ARGV[ARGV.index('--out') + 1]
-PREVIEW_DIR = '/tmp/gw/weapons_preview'
+PREVIEW_DIR = os.environ.get('GW_PREVIEW_DIR', '/tmp/gw/weapons_preview')
 DO_RENDER = '--no-render' not in ARGV
-ALL_IDS = ['m4a1', 'ak47', 'p90', 'kriss', 'uzi', 'magnum']
+ALL_IDS = ['m4a1', 'ak47', 'p90', 'kriss', 'uzi', 'magnum', 'shotgun', 'sniper', 'bazooka']
 ONLY = [a for a in ARGV if a in ALL_IDS] or ALL_IDS
 
 SIGHT_Y = 0.13   # reticle centre (ADS line)
@@ -843,7 +843,184 @@ def build_magnum():
     return g
 
 
-BUILDERS = {'m4a1': build_m4a1, 'ak47': build_ak47, 'p90': build_p90, 'kriss': build_kriss, 'uzi': build_uzi, 'magnum': build_magnum}
+# ----------------------------------------------------------------------------- v3 additions (2026-12)
+M4_GRIP = [(0.052, -0.040, 's'), (0.118, -0.040, 's'), (0.131, -0.047), (0.127, -0.062), (0.139, -0.100), (0.150, -0.150), (0.155, -0.172),
+           (0.141, -0.183), (0.108, -0.181), (0.099, -0.168), (0.088, -0.130), (0.090, -0.112), (0.082, -0.097), (0.083, -0.082), (0.072, -0.066), (0.062, -0.055)]
+
+
+def m4_grip_group(g):
+    """Shared pistol grip / guard / trigger (right-hand anchor stays at (0,-0.11,0.11))."""
+    g.sym('grip', chaikin(M4_GRIP, 1), 0.0155, 'polymer', bev=0.0018)
+    g.sym('grip_cap', [(0.105, -0.176), (0.142, -0.178), (0.156, -0.172), (0.152, -0.186), (0.140, -0.190), (0.106, -0.188)], 0.0162, bev=0.001)
+    g.bar('tguard', [(-0.010, -0.040), (-0.013, -0.068), (-0.003, -0.079), (0.046, -0.079), (0.063, -0.062), (0.070, -0.042)], 0.005, -0.006, 0.006, bev=0.0012)
+    g.bar('trigger', [(0.031, -0.040), (0.029, -0.055), (0.023, -0.066), (0.016, -0.071)], 0.0045, -0.0035, 0.0035, 'gold', bev=0.0006)
+
+
+def build_shotgun():
+    """Fenrir Breacher — pump-action combat shotgun with side-saddle shells."""
+    g = Gun('shotgun', '#ef4444', (0.030, 0.022, 0.020))
+    by = 0.030
+    rc = g.sym('receiver', [(-0.120, -0.034), (-0.120, 0.052), (-0.110, 0.060), (0.120, 0.060), (0.140, 0.048), (0.140, -0.022),
+                            (0.122, -0.036), (0.060, -0.040), (-0.100, -0.040)], 0.030, bev=0.002)
+    g.cut(rc, g.prof('cut_port', rrect(-0.010, 0.026, 0.090, 0.026, 0.004, 2), 0.022, 0.04, cutter=True))
+    g.box('bolt_face', (0.0255, 0.026, -0.010), (0.004, 0.020, 0.080), 'gold', bev=0.0006)
+    for s in (-1, 1):
+        g.box('rc_trim', (s * 0.0302, 0.052, 0.010), (0.0012, 0.0016, 0.22), 'gold', bev=0)
+    for k, gl in enumerate(['thurs', 'kaun', 'thurs']):
+        g.rune(gl, 1, 0.0300, 0.060 + k * 0.016, -0.010, 0.012)
+    # side-saddle with five glowing shells (left side)
+    g.box('saddle', (-0.0335, 0.012, -0.010), (0.006, 0.044, 0.140), 'polymer', bev=0.001)
+    for k in range(5):
+        zz = -0.062 + k * 0.026
+        g.cyly('shell', -0.044, zz, 0.0102, -0.004, 0.032, 'glow', n=10, bev=0)
+        g.cyly('shell_brass', -0.044, zz, 0.0106, -0.012, -0.004, 'gold', n=10, bev=0)
+    # barrel, mag tube, clamp, vent rib, bead
+    g.cylz('barrel', 0, by, 0.0165, -0.120, -0.600, n=18, bev=0)
+    g.brake('choke', by, -0.592, -0.648, 0.0200, ports=2)
+    g.box('vent_rib', (0, by + 0.0195, -0.360), (0.008, 0.004, 0.460), 'metal', bev=0)
+    for k in range(9):
+        g.box('rib_post', (0, by + 0.017, -0.150 - k * 0.050), (0.006, 0.004, 0.006), 'metal', bev=0)
+    g.cylz('bead', 0, by + 0.0245, 0.0032, -0.580, -0.588, 'gold', n=8, bev=0)
+    g.cylz('mag_tube', 0, -0.010, 0.0150, -0.120, -0.500, n=16, bev=0)
+    g.cylz('tube_cap', 0, -0.010, 0.0168, -0.500, -0.522, 'gold', n=16, bev=0.001)
+    g.xsec('clamp', rrect(0, 0.010, 0.042, 0.070, 0.014, 3), -0.470, -0.492, bev=0.001)
+    # ribbed pump (left-hand anchor under it)
+    ps = rrect(0, -0.006, 0.052, 0.046, 0.016, 3)
+    g.loft('pump', [(-0.212, [(x * 0.9, -0.006 + (y + 0.006) * 0.9) for x, y in ps]), (-0.222, ps), (-0.368, ps),
+                    (-0.378, [(x * 0.9, -0.006 + (y + 0.006) * 0.9) for x, y in ps])], 'polymer', bev=0.0012)
+    for k in range(7):
+        zz = -0.236 + k * 0.020
+        g.xsec('pump_rib', [(x * 1.06, -0.006 + (y + 0.006) * 1.06) for x, y in ps], zz, zz - 0.006, 'polymer', bev=0)
+    for s in (-1, 1):
+        g.box('pump_glow', (s * 0.0262, -0.004, -0.295), (0.0012, 0.004, 0.120), 'glow', bev=0)
+    m4_grip_group(g)
+    # stock + recoil pad
+    st = g.sym('stock', chaikin([(0.140, 0.042, 's'), (0.300, 0.034), (0.380, 0.030, 's'), (0.386, -0.104, 's'), (0.364, -0.108), (0.300, -0.070),
+                                 (0.220, -0.048), (0.140, -0.034, 's')], 1), 0.022, 'polymer', bev=0.0022)
+    g.cut(st, g.prof('cut_stock', chaikin([(0.250, -0.030, 's'), (0.350, -0.010), (0.352, -0.070), (0.320, -0.068)], 1), -0.05, 0.05, cutter=True))
+    g.sym('recoil_pad', [(0.384, 0.032), (0.402, 0.032), (0.404, -0.108), (0.386, -0.112)], 0.025, 'metal', bev=0.0018)
+    for s in (-1, 1):
+        g.bar('stock_glow', [(0.160, 0.024), (0.250, 0.022), (0.330, 0.020)], 0.0026, s * 0.022, s * 0.0228, 'glow', bev=0)
+    rt = g.rail(-0.100, 0.120, 0.060, skip=(-0.1, -0.1))
+    g.optic(rt)
+    g.anchors((0, -0.11, 0.11), (0, -0.035, -0.29))
+    return g
+
+
+def build_sniper():
+    """Heimdall Longshot — bolt-action rail sniper with a long variable scope."""
+    g = Gun('sniper', '#06b6d4', (0.022, 0.026, 0.030))
+    by = 0.020
+    g.cylz('action', 0, by, 0.0225, -0.130, 0.110, n=18, bev=0.0012)
+    g.cylz('action_ring', 0, by, 0.0235, 0.070, 0.080, 'gold', n=18, bev=0)
+    g.cylz('action_ring2', 0, by, 0.0235, -0.120, -0.110, 'gold', n=18, bev=0)
+    ch = g.sym('chassis', chaikin([(-0.440, 0.012, 's'), (0.140, 0.012, 's'), (0.140, -0.040), (0.060, -0.044), (-0.100, -0.044), (-0.120, -0.030),
+                                   (-0.440, -0.026, 's')], 1), 0.027, 'polymer', bev=0.002)
+    for s in (-1, 1):
+        g.cut(ch, g.prof('cut_lite', rrect(-0.300, -0.008, 0.200, 0.016, 0.006, 2), s * 0.024, s * 0.04, cutter=True))
+        g.box('chassis_glow', (s * 0.0272, -0.008, -0.300), (0.0012, 0.0045, 0.190), 'glow', bev=0)
+        g.box('chassis_trim', (s * 0.0272, 0.010, -0.150), (0.0012, 0.0016, 0.560), 'gold', bev=0)
+    hg = g.xsec('handguard', rrect(0, by - 0.004, 0.054, 0.058, 0.013, 3), -0.130, -0.520, bev=0.0016)
+    for k in range(6):
+        zz = -0.495 + k * 0.058
+        for s in (-1, 1):
+            g.cut(hg, g.prof('cut_mlok', rrect(zz, by, 0.034, 0.009, 0.0045, 2), s * 0.022, s * 0.040, cutter=True))
+    for k, gl in enumerate(['algiz', 'sowilo', 'algiz']):
+        g.rune(gl, -1, -0.0272, -0.200 + k * 0.016, 0.000, 0.012)
+    fl = fluted(0, by, 0.0125, 6, 0.0028)
+    g.loft('barrel', [(-0.515, circle(0, by, 0.0135, 14)), (-0.535, circle(0, by, 0.0135, 14))], bev=0)
+    g.xsec('barrel_fl', fl, -0.535, -0.820, bev=0)
+    g.brake('brake', by, -0.815, -0.890, 0.0195, ports=3)
+    # bolt
+    g.cylx('bolt_stem', 0.058, by + 0.004, 0.0055, 0.020, 0.062, n=10, bev=0)
+    g.cylx('bolt_knob', 0.060, by - 0.004, 0.0115, 0.058, 0.078, 'gold', n=14, bev=0.0012)
+    # box magazine
+    g.sym('mag', [(-0.072, -0.042), (0.012, -0.042), (0.006, -0.122), (-0.066, -0.122)], 0.0195, 'metal', bev=0.0016)
+    g.sym('mag_floor', [(-0.070, -0.120), (0.010, -0.120), (0.010, -0.132), (-0.070, -0.132)], 0.0215, 'polymer', bev=0.0012)
+    g.bar('mag_window', [(-0.050, -0.060), (-0.050, -0.108)], 0.003, -0.0195, -0.0208, 'glow', bev=0)
+    m4_grip_group(g)
+    # precision stock with cheek riser
+    g.sym('stock', chaikin([(0.140, 0.012, 's'), (0.300, 0.020), (0.420, 0.024, 's'), (0.430, 0.018), (0.432, -0.110, 's'), (0.410, -0.114),
+                            (0.380, -0.082), (0.260, -0.052), (0.180, -0.044), (0.140, -0.040, 's')], 1), 0.024, 'polymer', bev=0.0022)
+    g.sym('cheek_riser', [(0.230, 0.020), (0.380, 0.024), (0.385, 0.050), (0.240, 0.048)], 0.017, 'metal', bev=0.0016)
+    g.sym('buttpad', [(0.428, 0.022), (0.446, 0.022), (0.448, -0.112), (0.430, -0.118)], 0.026, 'metal', bev=0.0016)
+    g.sym('monopod', [(0.360, -0.080), (0.376, -0.080), (0.376, -0.140), (0.360, -0.140)], 0.006, 'metal', bev=0.0008)
+    for s in (-1, 1):
+        g.bar('stock_glow', [(0.190, -0.010), (0.300, 0.000), (0.400, 0.004)], 0.0026, s * 0.024, s * 0.0248, 'glow', bev=0)
+        g.bar('bipod', [(-0.475, -0.034), (-0.250, -0.038)], 0.007, s * 0.010, s * 0.019, 'metal', bev=0.0008)
+    g.cylx('bipod_hinge', -0.478, -0.030, 0.008, -0.021, 0.021, 'gold', n=12, bev=0.0006)
+    rt = g.rail(-0.300, 0.110, by + 0.022, skip=(-0.2, -0.2))
+    # scope (centre line = ADS sight line)
+    yc, zc = SIGHT_Y, SIGHT_Z
+    for zz in (zc - 0.062, zc + 0.058):
+        g.sym('scope_base', [(zz - 0.013, rt - 0.009), (zz + 0.013, rt - 0.009), (zz + 0.010, yc - 0.018), (zz - 0.010, yc - 0.018)], 0.011, bev=0.001)
+        g.tube('scope_ring', circle(0, yc, 0.0262, 18), circle(0, yc, 0.0204, 18), zz - 0.010, zz + 0.010, 'metal', bev=0.0006)
+        g.cylx('ring_screw', zz, yc - 0.020, 0.003, 0.010, 0.014, 'gold', n=8, bev=0)
+    g.tube('scope_tube', circle(0, yc, 0.0205, 22), circle(0, yc, 0.0188, 22), zc - 0.092, zc + 0.082, 'metal', bev=0)
+    g.tube('scope_obj', circle(0, yc, 0.0210, 22), circle(0, yc, 0.0190, 22), zc - 0.092, zc - 0.132, 'metal',
+           outer1=circle(0, yc, 0.0312, 22), inner1=circle(0, yc, 0.0286, 22), bev=0)
+    g.tube('scope_obj2', circle(0, yc, 0.0312, 22), circle(0, yc, 0.0286, 22), zc - 0.132, zc - 0.196, 'metal', bev=0.0008)
+    g.tube('scope_lip', circle(0, yc, 0.0320, 22), circle(0, yc, 0.0288, 22), zc - 0.194, zc - 0.199, 'gold', bev=0)
+    g.tube('scope_eye', circle(0, yc, 0.0205, 22), circle(0, yc, 0.0188, 22), zc + 0.082, zc + 0.110, 'metal',
+           outer1=circle(0, yc, 0.0255, 22), inner1=circle(0, yc, 0.0230, 22), bev=0)
+    g.tube('scope_eye2', circle(0, yc, 0.0255, 22), circle(0, yc, 0.0230, 22), zc + 0.110, zc + 0.152, 'polymer', bev=0.0008)
+    g.tube('scope_eye_lip', circle(0, yc, 0.0262, 22), circle(0, yc, 0.0232, 22), zc + 0.150, zc + 0.155, 'gold', bev=0)
+    g.cyly('turret_top', 0, zc, 0.0112, yc + 0.019, yc + 0.036, 'metal', n=16, bev=0.0008)
+    g.cyly('turret_cap', 0, zc, 0.0117, yc + 0.034, yc + 0.039, 'gold', n=16, bev=0)
+    g.cylx('turret_side', zc, yc, 0.0112, 0.019, 0.036, 'metal', n=16, bev=0.0008)
+    g.cylx('turret_side_cap', zc, yc, 0.0117, 0.034, 0.039, 'gold', n=16, bev=0)
+    g.cylx('turret_light', zc + 0.030, yc - 0.002, 0.008, -0.019, -0.031, 'metal', n=14, bev=0.0006)
+    g.cylx('turret_light_glow', zc + 0.030, yc - 0.002, 0.004, -0.031, -0.0325, 'glow', n=10, bev=0)
+    g.box('scope_glow', (0, yc + 0.0205, zc - 0.140), (0.0016, 0.0016, 0.090), 'glow', bev=0)
+    gp = circle(0, yc, 0.0286, 22)
+    g.mesh('scope_glass', [(x, y, zc - 0.180) for x, y in gp], [list(range(len(gp)))], 'glass', bev=0)
+    g.empty('optic_sight', (0, SIGHT_Y, SIGHT_Z))
+    g.anchors((0, -0.11, 0.11), (0, -0.04, -0.33))
+    return g
+
+
+def build_bazooka():
+    """Ragnarok Launcher — shoulder-fired rune rocket launcher, warhead loaded in the muzzle."""
+    g = Gun('bazooka', '#f59e0b', (0.040, 0.034, 0.026))
+    ty, R = 0.040, 0.058
+    C = lambda r, n=26: circle(0, ty, r, n)
+    g.tube('launch_tube', C(R), C(R - 0.006), -0.520, 0.360, 'metal', bev=0)
+    g.tube('front_bell', C(R + 0.003), C(R - 0.004), -0.520, -0.600, 'metal', outer1=C(R + 0.020), inner1=C(R + 0.011), bev=0)
+    g.tube('front_lip', C(R + 0.022), C(R + 0.010), -0.598, -0.606, 'gold', bev=0)
+    g.tube('rear_venturi', C(R + 0.002), C(R - 0.004), 0.360, 0.440, 'metal', outer1=C(R + 0.024), inner1=C(R + 0.015), bev=0)
+    g.tube('rear_lip', C(R + 0.026), C(R + 0.015), 0.438, 0.446, 'gold', bev=0)
+    g.tube('heat_shield', C(R + 0.009), C(R + 0.001), -0.300, 0.080, 'polymer', bev=0)
+    for k in range(7):
+        zz = -0.285 + k * 0.055
+        g.tube('hs_rib', C(R + 0.012), C(R + 0.008), zz, zz - 0.010, 'polymer', bev=0)
+    for zz in (-0.470, -0.330, 0.120, 0.300):
+        g.tube('band', C(R + 0.006), C(R + 0.001), zz, zz - 0.014, 'gold', bev=0)
+    g.lathe('warhead', [(0.002, -0.700), (0.016, -0.682), (0.032, -0.648), (0.043, -0.600), (0.046, -0.560), (0.046, -0.520)], 0, ty, 'glow', n=18, bev=0)
+    g.lathe('warhead_collar', [(0.049, -0.540), (0.049, -0.520)], 0, ty, 'gold', n=18, bev=0)
+    for s in (-1, 1):
+        g.box('tube_glow', (s * (R + 0.0098), ty, -0.110), (0.0016, 0.006, 0.340), 'glow', bev=0)
+    for k, gl in enumerate(['sowilo', 'tiwaz', 'sowilo', 'ingwaz']):
+        g.rune(gl, -1, -(R + 0.0095), -0.250 + k * 0.024, ty, 0.018, 'gold')
+    # grip block + pistol grip + trigger
+    g.sym('grip_mount', [(0.030, -0.010), (0.152, -0.010), (0.152, -0.042), (0.030, -0.042)], 0.024, bev=0.0016)
+    m4_grip_group(g)
+    # vertical foregrip
+    g.sym('fg_mount', [(-0.302, -0.010), (-0.238, -0.010), (-0.238, -0.034), (-0.302, -0.034)], 0.019, bev=0.0012)
+    g.sym('foregrip', chaikin([(-0.296, -0.030, 's'), (-0.244, -0.030, 's'), (-0.248, -0.128), (-0.256, -0.142), (-0.284, -0.142), (-0.292, -0.128)], 1),
+          0.0165, 'polymer', bev=0.0022)
+    g.box('fg_glow', (0, -0.090, -0.2455), (0.010, 0.060, 0.0015), 'glow', bev=0)
+    # shoulder rest
+    g.sym('shoulder', chaikin([(0.180, -0.010, 's'), (0.330, -0.010, 's'), (0.330, -0.070), (0.300, -0.088), (0.205, -0.082), (0.180, -0.052)], 1),
+          0.028, 'polymer', bev=0.003)
+    rt = g.rail(-0.120, 0.120, ty + R - 0.004, skip=(-0.2, -0.2))
+    g.optic(rt)
+    g.empty('muzzle_crown', (0, ty, -0.606))
+    g.anchors((0, -0.11, 0.11), (0, -0.08, -0.27))
+    return g
+
+
+BUILDERS = {'m4a1': build_m4a1, 'ak47': build_ak47, 'p90': build_p90, 'kriss': build_kriss, 'uzi': build_uzi, 'magnum': build_magnum,
+            'shotgun': build_shotgun, 'sniper': build_sniper, 'bazooka': build_bazooka}
 
 
 # ============================================================================ preview

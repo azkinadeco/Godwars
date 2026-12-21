@@ -22,9 +22,12 @@
 4. **Animation Rig (`js/anim.js`):**
    - `HeroAnim.drive()` uses 2-bone arm IK (`TGT_T` / `TGT_S`) AFTER FK bones — any skydive/custom arm pose MUST set IK targets in the `W.sky` block inside `if (W.nogun > 0.001)`.
    - Firing (`p._lastShotAt`) must always override sprint carry tilt in both `ViewAnim` and `HeroAnim`.
-5. **UI Modals & PWA Cache:**
+5. **Render Perf Passes (`js/perf.js` / `js/batcher.js`):**
+   - Anything that moves/animates/gets picked up MUST be reachable from game state (`world.*` arrays, `game.bots/player/combat`) or an object's `userData`; unreachable meshes are merged, instanced (`GWPerf.instanceRepeats`) or frozen (`GWPerf.freezeStatic`).
+   - Consumed loot must set `pickedUp` (player) or `taken` (bots) so distance culling never resurrects it.
+6. **UI Modals & PWA Cache:**
    - Place global modals (like `#pwa-install-modal`, `#asgard-loading-overlay`) at top-level `<body>`, NEVER inside `#hud-screen` (which is `.hidden` during Lobby).
-   - Whenever exporting new `.glb` assets, bump `window.GW_ASSET_VER` in `js/models.js` and `CACHE_NAME` in `sw.js`.
-6. **Verification Before Commit:**
+   - Whenever exporting new `.glb` assets, bump the `GW_ASSET_VER` fallback string in `ModelFactory._loadSingleGLB` (`js/models.js`) and `CACHE_NAME` in `sw.js`.
+7. **Verification Before Commit:**
    - Always run `node --check` on every edited JS file and verify CSS `{` / `}` brace balance.
-   - Detailed workflows live in `.agents/skills/god-wars-dev/SKILL.md`.
+   - Detailed workflows live in `.agents/skills/god-wars-dev/SKILL.md`; module map + debt list in `docs/ARCHITECTURE.md`.

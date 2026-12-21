@@ -24,7 +24,7 @@ window.ModelFactory = {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
     this._glbLoading[assetName] = [];
-    const ver = window.GW_ASSET_VER || '20261216b';
+    const ver = window.GW_ASSET_VER || '20261222a';
     this._loader.load(
       `assets/models/${assetName}.glb?v=${ver}`,
       (gltf) => {
@@ -883,7 +883,7 @@ window.ModelFactory = {
 
     } else if (weaponId === 'dual_kriss') {
       // Akimbo Twin Kriss Vectors side-by-side!
-      const offsets = isViewModel ? [-0.28, 0.02] : [-0.10, 0.10];
+      const offsets = isFirstPerson ? [-0.28, 0.02] : [-0.10, 0.10];
       offsets.forEach((ox) => {
         const sub = new THREE.Group();
         sub.position.set(ox, 0, 0);
@@ -935,7 +935,7 @@ window.ModelFactory = {
 
     // P0-1 FIXED: Collect fallback gun body meshes so Blender GLB cleanly replaces them (ZERO double-mesh Z-fighting!)
     const weaponFallbackMeshes = [...group.children];
-    this.attachBlenderGLB(`weapon_${weaponId}`, group, (glbScene) => {
+    const gunmetalPass = (glbScene) => {
       glbScene.scale.set(1.02, 1.02, 1.02);
       glbScene.traverse((c) => {
         if (!c.isMesh) return;
@@ -950,7 +950,16 @@ window.ModelFactory = {
           else if (n.includes('silver')) { m.color.setHex(0x7a8089).convertSRGBToLinear(); m.roughness = 0.3; m.metalness = 0.85; }
         }
       });
-    }, weaponFallbackMeshes);
+    };
+    if (weaponId === 'dual_kriss') {
+      // Akimbo: a real Fenrir Fang GLB in each hand (there is no separate dual GLB).
+      const subs = group.children.filter(c => c.isGroup && c !== sightGroup);
+      sightGroup.visible = false;
+      sightGroup.userData.gwReplacedByGLB = true;
+      subs.forEach(sub => this.attachBlenderGLB('weapon_kriss', sub, gunmetalPass, [...sub.children]));
+    } else {
+      this.attachBlenderGLB(`weapon_${weaponId}`, group, gunmetalPass, weaponFallbackMeshes);
+    }
 
     // First-person God Gauntlet / Hands + 3D Shield Battery Heal Prop + Heirloom Melee Mesh
     if (isFirstPerson) {
@@ -967,7 +976,10 @@ window.ModelFactory = {
         p90:    { r: [0, -0.09, 0.05], l: [0, -0.09, -0.14] },
         kriss:  { r: [0, -0.07, 0.11], l: [0, -0.05, -0.27] },
         uzi:    { r: [0, -0.08, 0.01], l: [0, -0.16, -0.03] },
-        magnum: { r: [0, -0.09, 0.08], l: [-0.02, -0.12, 0.09] }
+        magnum: { r: [0, -0.09, 0.08], l: [-0.02, -0.12, 0.09] },
+        shotgun: { r: [0, -0.11, 0.11], l: [0, -0.035, -0.29] },
+        sniper:  { r: [0, -0.11, 0.11], l: [0, -0.04, -0.33] },
+        bazooka: { r: [0, -0.11, 0.11], l: [0, -0.08, -0.27] }
       };
       const grip = GRIPS[weaponId] || GRIPS.m4a1;
       // NOTE: r128 treats hex colours as linear; author these in sRGB and convert, or dark cloth renders pastel.
@@ -1062,6 +1074,9 @@ window.ModelFactory = {
       group.add(rightArmGroup);
       const leftArmGroup = buildHand(-1, grip.l, [-0.72, -0.52, 0.46]);
       group.add(leftArmGroup);
+      // ~31 tiny meshes per arm (finger segments, straps) -> one mesh per material (~5 draw calls/arm).
+      // children[0] (the hand anchor) stays: js/anim.js reads its position for reload/heal poses.
+      if (window.GWPerf) { window.GWPerf.mergeRigid(rightArmGroup, true); window.GWPerf.mergeRigid(leftArmGroup, true); }
 
       // NOTE: the 'viewmodel_god_arms' GLB rendered as a box-on-a-pole dead centre of the screen,
       // blocking the crosshair. The procedural gauntlets above read correctly, so the GLB is not attached.

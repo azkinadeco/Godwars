@@ -1,0 +1,65 @@
+# God Wars: Asgard Royale — Architecture
+
+Plain browser game: no bundler, no framework. `index.html` loads classic scripts in a fixed
+order and every module publishes one global. Read this before adding a file or a feature.
+
+## Load order and ownership
+
+| # | File | Global | Owns |
+|---|------|--------|------|
+| 1 | `js/vendor/three.min.js`, `GLTFLoader.js` | `THREE` | Three.js r128 (bundled for offline play) |
+| 2 | `js/data.js` | `GODWARS_DATA` | All tuning data: match config, heroes, weapons, attachments, POIs, perks |
+| 3 | `js/audio.js` | `SFX` | WebAudio SFX, Voice Lab MP3 voice lines, subtitles |
+| 4 | `js/models.js` | `ModelFactory` | GLB cache/loader (`attachBlenderGLB`), weapons, heroes, viewmodel hands, PBR textures |
+| 5 | `js/anim.js` | `HeroAnim`, `ViewAnim` | 3rd-person rig (FK + arm IK) and 1st-person viewmodel motion; `GRIPS` anchors per weapon |
+| 6 | `js/world.js` | `AsgardWorld` | Map build (survival island / classic arena), colliders, loot, doors, ring visual |
+| 7 | `js/post.js` | `PostFX` | Bloom + ACES tone mapping |
+| 8 | `js/batcher.js` | `StaticBatcher` | Merges neighbouring static meshes per 64 m cell; schedules the perf passes |
+| 9 | `js/perf.js` | `GWPerf` | Instancing of repeated props, transform freezing, rigid merges, distance culling, scene disposal |
+| 10 | `js/combat.js` | `CombatManager` | Ballistics, damage, knock/revive, eliminations, grenades, FX pools |
+| 11 | `js/ai.js` | `AIContender` | Bot brains (looting, fighting, dropping, classic lanes) |
+| 12 | `js/net.js` | `NET` | Optional online arena (talks to `server/server.js`) |
+| 13 | `js/main.js` | `GodWarsGame` → `window.GAME` | Game loop, input, player, HUD, match flow |
+| 14 | `js/lobby.js` | — | **Patches `GodWarsGame.prototype`** (Lobby v4, quality presets, frame cap, drop zones) |
+
+`lobby.js` wraps methods such as `loop`, `startBattleRoyaleMatch`, `initLobbyUI` by saving the
+original (`const oStart = P.startBattleRoyaleMatch`) and replacing it. When a behaviour seems to
+come from nowhere, search `lobby.js` for `P.<method>` first.
+
+## Frame (in match)
+
+`lobby.js` frame cap + shadow throttle → `GodWarsGame.loop`:
+dropship → player (or spectator / squad respawn) → `GWPerf` culling every 10 frames → bots →
+`HeroAnim.updateActors` → combat → ring → sun follows player → HUD → minimap (15 Hz) → PostFX render.
+
+## Match start pipeline
+
+1. Old scene is torn down and its GPU buffers freed (`GWPerf.disposeTree`).
+2. `AsgardWorld.build()` creates geometry and requests GLBs (async).
+3. `StaticBatcher.batch()` merges what exists now.
+4. `StaticBatcher.batchWhenGLBReady()` waits for GLBs, then runs the deep merge,
+   `GWPerf.instanceRepeats` and `GWPerf.freezeStatic`; it sweeps once more 7 s later for late loads.
+
+### Rules for code that touches the scene
+- Anything that moves, animates, opens or gets picked up **must be reachable from game state**
+  (`world.*` arrays, `game.bots/player/combat`, or an object's `userData`). The perf passes treat
+  unreachable meshes as static: they get merged, instanced or frozen.
+- Mark interactive meshes with `userData` keys (any key except `name`) to keep them out of the passes.
+- `world.groundLoot / supplyBins / replicators / respawnBeacons / surveyBeacons` entries are hidden past
+  95 m by `GWPerf.cullInteractables`; set `pickedUp`/`taken` when an item is consumed.
+
+## Assets
+- Blender scripts in `tools/` generate every GLB (`blender_generate_weapons_v2.py`: all 9 weapon GLBs;
+  `dual_kriss` reuses `weapon_kriss.glb` twice). Run Blender with the full app binary (see `AGENTS.md`).
+- After exporting a GLB: bump the version string in `ModelFactory._loadSingleGLB` (`GW_ASSET_VER`
+  fallback) and `CACHE_NAME` in `sw.js`, and add the file to `HD_ASSET_MANIFEST`.
+- Lobby thumbnails: `tools/blender_render_ui_thumbs.py -- weapons [ids…]`.
+
+## Known debt (in priority order)
+1. `js/main.js` is a ~6k-line class: input, HUD, player physics, loot UI and match flow live together.
+   Extract one concern at a time into its own file with a narrow API (HUD first: `updateHUD` +
+   minimap are pure read-only consumers of game state).
+2. `lobby.js` prototype patching hides control flow; new code should call explicit hooks instead.
+3. No automated tests in the repo. The headless smoke flow used for this audit (boot → each mode →
+   win/death/respawn → return to lobby, plus draw-call benchmark) should become `tools/smoke.mjs`.
+4. Bots are ~12 draw calls each (6 hero materials + 5 gun materials); an atlas per hero would halve it.

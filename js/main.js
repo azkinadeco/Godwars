@@ -36,7 +36,8 @@ class GodWarsGame {
     this.mobileAutoFire = false;
     this.mobileAimAssist = true;
     this.mobileAutoLoot = true;
-    this.visualSoundRadar = true;
+    // Accessibility aid (not an Apex default): on for touch players, opt-in on desktop. Persisted.
+    this.visualSoundRadar = (() => { try { const v = localStorage.getItem('godwars_sound_radar'); return v === null ? this.detectMobile() : v === '1'; } catch (e) { return false; } })();
     this.mobileGyroEnabled = false;
     this.mobileHaptics = true;
     this.autoSprintLocked = false;
@@ -640,6 +641,7 @@ class GodWarsGame {
       soundRadarToggle.checked = this.visualSoundRadar;
       soundRadarToggle.addEventListener('change', (e) => {
         this.visualSoundRadar = e.target.checked;
+        try { localStorage.setItem('godwars_sound_radar', this.visualSoundRadar ? '1' : '0'); } catch (err) {}
         const r = document.getElementById('visual-sound-radar');
         if (r && !this.visualSoundRadar) r.innerHTML = '';
       });
@@ -1430,6 +1432,8 @@ class GodWarsGame {
     window.SFX.fadeOutLobbyMusic(1100);
     this.isFiringRange = isFiringRange;
     this.isSpectating = false;
+    this._squadSpectate = false;
+    this._deathEndPending = false;
     this.killLeader = null;
     this.activePing = null;
     this.lastHitTarget = null;
@@ -1442,13 +1446,14 @@ class GodWarsGame {
     this._adaptiveLevel = 0;
     this._lowFpsStreak = 0;
     this._adaptiveShadowStride = 0;
-    while (this.scene.children.length > 0) {
-      const ch = this.scene.children[0];
+    // Free the previous match's GPU buffers (every match leaked ~1,200 geometries before).
+    const oldChildren = this.scene.children.slice();
+    oldChildren.forEach(ch => {
       this.scene.remove(ch);
-      if (ch && ch.name === 'static_batch' && ch.geometry) {
-        try { ch.geometry.dispose(); } catch (e) {}
-      }
-    }
+      if (ch === this.camera) return;
+      if (window.GWPerf) window.GWPerf.disposeTree(ch);
+      else if (ch && ch.name === 'static_batch' && ch.geometry) { try { ch.geometry.dispose(); } catch (e) {} }
+    });
     this.scene.add(this.camera);
 
     this.isClassicMode = (this.gameMode === 'classic' && !isFiringRange);
@@ -3995,6 +4000,7 @@ class GodWarsGame {
     this.isOnline = false;
     this.matchActive = false;
     this.isSpectating = false;
+    this._squadSpectate = false;
     if (document.exitPointerLock) document.exitPointerLock();
     document.getElementById('hud-screen').classList.add('hidden');
     document.getElementById('match-end-modal').classList.add('hidden');
@@ -4092,6 +4098,10 @@ class GodWarsGame {
       this.updatePlayer(dt);
     }
 
+    if (window.GWPerf && this.world && ((this._gwCullTick = (this._gwCullTick || 0) + 1) % 10 === 0)) {
+      window.GWPerf.cullInteractables(this.world, this.camera.position);
+      window.GWPerf.botShadowLOD(this.bots, this.camera.position);
+    }
     this.bots.forEach(bot => bot.update(dt, this.matchTime));
     if (window.HeroAnim) window.HeroAnim.updateActors(this, dt); // procedural bodies, vocals, death falls
     this.combat.update(dt);
@@ -4124,7 +4134,9 @@ class GodWarsGame {
   }
 
   updateSpectatorCamera(dt) {
-    const aliveBots = this.bots.filter(b => b.alive);
+    this.updateSquadRespawn();
+    if (!this.isSpectating) return;
+    const aliveBots = this.bots.filter(b => b.alive && (!this._squadSpectate || b.isAlly));
     if (aliveBots.length === 0) return;
     const target = aliveBots[this.spectateIndex % aliveBots.length];
     const camPos = target.position.clone().add(new THREE.Vector3(0, 3.6, 6.5));
@@ -4134,7 +4146,9 @@ class GodWarsGame {
 
     const specNameEl = document.getElementById('spectate-target-name');
     if (specNameEl) {
-      specNameEl.textContent = `SPECTATING: ${target.name} (${target.heroId.toUpperCase()}) • ${target.kills} KILLS`;
+      const respawnTxt = this._squadSpectate && specNameEl.dataset.respawn ? ` • ${specNameEl.dataset.respawn}` : '';
+      const specTxt = `SPECTATING: ${target.name} (${target.heroId.toUpperCase()}) • ${target.kills} KILLS${respawnTxt}`;
+      if (specNameEl.textContent !== specTxt) specNameEl.textContent = specTxt;
     }
   }
 
@@ -4671,6 +4685,24 @@ class GodWarsGame {
       this.camera.updateProjectionMatrix();
     }
 
+    // Scoped sniper ADS: full-screen scope reticle instead of staring down the inside of the tube.
+    const scoped = !!(p.isADS && !p.knocked && wep.id === 'sniper' && !this.thirdPersonMode && this.camera.fov < adsTargetFov + 8);
+    if (scoped !== this._scopedADS) {
+      this._scopedADS = scoped;
+      let sc = document.getElementById('hud-scope-overlay');
+      if (!sc) {
+        sc = document.createElement('div');
+        sc.id = 'hud-scope-overlay';
+        sc.setAttribute('aria-hidden', 'true');
+        sc.innerHTML = '<div class="scope-lens"><i class="scope-h"></i><i class="scope-v"></i><i class="scope-dot"></i></div>';
+        const hud = document.getElementById('hud-screen');
+        (hud || document.body).prepend(sc); // first child: the rest of the HUD paints over the scope
+      }
+      sc.classList.toggle('on', scoped);
+      document.body.classList.toggle('gw-scoped', scoped);
+    }
+    if (scoped) this.viewmodelHolder.visible = false;
+
     // First-person viewmodel motion (js/anim.js ViewAnim): spring-driven bob, sprint carry, jump/land,
     // slide tilt, ADS, look sway, recoil, reload w/ magazine, melee, inspect + first-person healing hands.
     if (this.activeViewmodel && !p.skydiving) {
@@ -5081,7 +5113,7 @@ class GodWarsGame {
         const nowSquadMs = performance.now();
         if (!this._lastSquadDomTick || nowSquadMs - this._lastSquadDomTick >= 100) {
           this._lastSquadDomTick = nowSquadMs;
-          squadHudEl.innerHTML = this.allies.map(a => {
+          const squadHtml = this.allies.map(a => {
             const sPct = a.alive ? (a.shield / a.maxShield) * 100 : 0;
             const hPct = a.alive ? ((a.knocked ? a.knockedHp : a.hp) / a.maxHp) * 100 : 0;
             const status = !a.alive ? 'DOWN' : a.knocked ? 'KNOCKED' : ''; // only states that need action
@@ -5093,6 +5125,7 @@ class GodWarsGame {
               </div>
             `;
           }).join('');
+          if (squadHtml !== this._squadHtmlCache) { this._squadHtmlCache = squadHtml; squadHudEl.innerHTML = squadHtml; }
         }
 
         // Reuse persistent DOM nodes for 3D Floating Teammate Nameplates (0 createElement/innerHTML per frame!)
@@ -5110,16 +5143,21 @@ class GodWarsGame {
             }
             hudVec.set(a.position.x, a.position.y + 2.45, a.position.z);
             const proj = hudVec.project(this.camera);
-            if (proj.z <= 1) {
-              const sx = Math.round((proj.x * 0.5 + 0.5) * window.innerWidth);
-              const sy = Math.round((-proj.y * 0.5 + 0.5) * window.innerHeight);
-              const dist = Math.round(p.position.distanceTo(a.position));
+            const tagDist = p.position.distanceTo(a.position);
+            // only on-screen, not right on top of us, and not past 180 m (stops tags piling onto the squad HUD)
+            const sx = Math.round((proj.x * 0.5 + 0.5) * window.innerWidth);
+            const sy = Math.round((-proj.y * 0.5 + 0.5) * window.innerHeight);
+            if (!this._squadRect || nowSquadMs - (this._squadRectAt || 0) > 500) { this._squadRect = squadHudEl.getBoundingClientRect(); this._squadRectAt = nowSquadMs; }
+            const R = this._squadRect;
+            const overSquadHud = R && R.width > 0 && sx < R.right + 90 && sy > R.top - 14 && sy < R.bottom + 14;
+            if (proj.z <= 1 && Math.abs(proj.x) < 0.92 && Math.abs(proj.y) < 0.9 && tagDist > 3 && tagDist < 180 && !overSquadHud) {
+              const dist = Math.round(tagDist);
               if (a._domTag.style.display !== 'block') a._domTag.style.display = 'block';
               const cls = a.knocked ? 'ally-3d-tag knocked' : 'ally-3d-tag';
               if (a._domTag.className !== cls) a._domTag.className = cls;
               if (a._domTag._lx !== sx) { a._domTag._lx = sx; a._domTag.style.left = `${sx}px`; }
               if (a._domTag._ly !== sy) { a._domTag._ly = sy; a._domTag.style.top = `${sy}px`; }
-              const txt = `${a.knocked ? '⚠️ REVIVE ' : '🛡️ '}${a.name} (${dist}m)`;
+              const txt = `${a.knocked ? '⚠️ REVIVE ' : ''}${String(a.name).replace(/^(ALLY_|ASGARD_)/, '')} · ${dist}m`;
               if (a._domTag._txt !== txt) { a._domTag._txt = txt; a._domTag.textContent = txt; }
             } else if (a._domTag.style.display !== 'none') {
               a._domTag.style.display = 'none';
@@ -5802,6 +5840,26 @@ class GodWarsGame {
     if (this.isOnline || this.isClassicMode) return; // online & classic 10v10 use respawn/score win rules
     if (!this.matchActive || this.isFiringRange) return;
     const aliveEnemies = this.bots.filter(b => b.alive && !b.isAlly).length;
+    const aliveAllies = this.bots.filter(b => b.alive && b.isAlly).length;
+
+    // Trios: your squad is still in it. Spectate them; they bring you back (Apex banner -> respawn drop).
+    if (this._squadSpectate) {
+      if (aliveEnemies === 0) { this._endSquadSpectate(); this.endMatch(true, 1); }
+      else if (aliveAllies === 0) { this._endSquadSpectate(); this.endMatch(false, aliveEnemies + 1); }
+      return;
+    }
+    if (!this.player.alive && !this.isSpectating && this.gameMode === 'trios' && aliveAllies > 0) {
+      if (this._deathEndPending) return;
+      this._deathEndPending = true;
+      const deadPlayer = this.player;
+      setTimeout(() => {
+        this._deathEndPending = false;
+        if (this.player !== deadPlayer || !this.matchActive || this.player.alive) return;
+        if (this.bots.some(b => b.alive && b.isAlly)) this.beginSquadSpectate();
+        else this.endMatch(false, this.bots.filter(b => b.alive && !b.isAlly).length + 1);
+      }, 2300);
+      return;
+    }
 
     if (!this.player.alive && !this.isSpectating) {
       const rank = aliveEnemies + 1;
@@ -5819,6 +5877,54 @@ class GodWarsGame {
       this.isSpectating = false;
       this.endMatch(false, 2);
     }
+  }
+
+  // ---- Trios squad spectate + banner respawn (2026-12) -------------------------------------
+  beginSquadSpectate() {
+    const RESPAWN_S = 20;
+    this.isSpectating = true;
+    this._squadSpectate = true;
+    this.spectateIndex = 0;
+    this._respawnAt = this.matchTime + RESPAWN_S;
+    const bar = document.getElementById('spectate-bar');
+    if (bar) bar.classList.remove('hidden');
+    this.showBanner(`YOUR SQUAD HAS YOUR BANNER • RESPAWN IN ${RESPAWN_S}s`, '#10b981');
+  }
+
+  _endSquadSpectate() {
+    this._squadSpectate = false;
+    this.isSpectating = false;
+    const bar = document.getElementById('spectate-bar');
+    if (bar) bar.classList.add('hidden');
+  }
+
+  respawnPlayerFromBanner(ally) {
+    const p = this.player;
+    this._endSquadSpectate();
+    const ax = ally.position.x + 3, az = ally.position.z + 3;
+    const gy = this.world && this.world.getGroundHeight ? this.world.getGroundHeight(ax, az, 0) : 0;
+    p.alive = true; p.knocked = false; p.reviveProgress = 0;
+    p.hp = p.maxHp; p.shield = 0;           // Apex respawn: full health, no shield, no gear
+    p.unarmed = true; p.holstered = false; p.isADS = false;
+    p.velocity.set(0, 0, 0);
+    p.position.set(ax, gy + 85, az);
+    p.inDropship = false; p.skydiving = true; p._skydiveLaunchT = 0; p.pitch = -0.4;
+    if (p.diveTrail) p.diveTrail.visible = true;
+    this.fovKick = 12;
+    if (window.SFX && window.SFX.playJumpPad) window.SFX.playJumpPad();
+    this.showBanner(`RESPAWNED BY ${String(ally.name).replace(/^(ALLY_|ASGARD_)/, '')} • LOOT UP FAST!`, '#10b981');
+  }
+
+  updateSquadRespawn() {
+    if (!this._squadSpectate || !this.matchActive) return;
+    const left = Math.max(0, Math.ceil(this._respawnAt - this.matchTime));
+    const ally = this.bots.find(b => b.isAlly && b.alive && !b.knocked);
+    const el = document.getElementById('spectate-target-name');
+    if (el) {
+      const txt = ally ? `SQUAD RESPAWN IN ${left}s` : 'SQUADMATES DOWN — WAITING FOR A REVIVE';
+      if (el._gwRespawnTxt !== txt) { el._gwRespawnTxt = txt; el.dataset.respawn = txt; }
+    }
+    if (left <= 0 && ally) this.respawnPlayerFromBanner(ally);
   }
 
   enterSpectatorMode() {

@@ -164,6 +164,7 @@ class AsgardWorld {
     if (window.ModelFactory && window.ModelFactory.attachBlenderGLB) {
       window.ModelFactory.attachBlenderGLB('map_classic_arena', arenaGroup, (glb) => {
         glb.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+        this._dressClassicArena(glb);
       }, classicFallbackMeshes);
     }
 
@@ -278,6 +279,60 @@ class AsgardWorld {
     }
     uv.needsUpdate = true;
     return geo;
+  }
+
+  /**
+   * map_classic_arena.glb ships flat-colour materials with no UVs, so the arena read as a white greybox.
+   * Box-project world-space UVs (axis picked from the vertex normal) and give each material a PBR set.
+   * Geometry/materials are cached and shared by every clone, so each is dressed once.
+   */
+  _dressClassicArena(glb) {
+    const MF = window.ModelFactory;
+    if (!MF || !MF.getPBR) return;
+    const DRESS = {
+      arena_concrete: { tex: 'concrete', tile: 3.2, tint: 0xb9bcc2 },
+      arena_marble: { tex: 'marble', tile: 4.0, tint: 0xd8d2c6 },
+      arena_slate: { tex: 'stone_tiles', tile: 2.6, tint: 0x5b6270 },
+      arena_steel: { tex: 'metal_panel', tile: 2.0, tint: 0x8c96a6 },
+      arena_crate_blue: { tex: 'metal_panel', tile: 1.6, tint: 0x3a77b8 },
+      arena_crate_red: { tex: 'metal_panel', tile: 1.6, tint: 0xb23a4c }
+    };
+    glb.updateMatrixWorld(true);
+    const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
+    glb.traverse(c => {
+      if (!c.isMesh || !c.material) return;
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      const spec = mats.map(m => DRESS[m.name]).find(Boolean);
+      if (!spec) return;
+      const g = c.geometry;
+      if (!g.userData.gwBoxUV && g.attributes.position && g.attributes.normal) {
+        const P = g.attributes.position, N = g.attributes.normal;
+        const uv = new Float32Array(P.count * 2);
+        nm.getNormalMatrix(c.matrixWorld);
+        const k = 1 / spec.tile;
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(c.matrixWorld);
+          n.fromBufferAttribute(N, i).applyMatrix3(nm);
+          const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+          if (ay >= ax && ay >= az) { uv[i * 2] = v.x * k; uv[i * 2 + 1] = v.z * k; }
+          else if (ax >= az) { uv[i * 2] = v.z * k; uv[i * 2 + 1] = v.y * k; }
+          else { uv[i * 2] = v.x * k; uv[i * 2 + 1] = v.y * k; }
+        }
+        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        g.userData.gwBoxUV = true;
+      }
+      mats.forEach(m => {
+        const d = DRESS[m.name];
+        if (!d || m.userData.gwDressed) return;
+        const set = MF.getPBR(d.tex);
+        m.map = set.map;
+        m.normalMap = set.normalMap;
+        if (m.normalScale) m.normalScale.set(0.8, 0.8);
+        m.color.setHex(d.tint).convertSRGBToLinear();
+        m.userData.gwDressed = true;
+        m.needsUpdate = true;
+      });
+    });
   }
 
   /** footstep surface for a material: 'stone' | 'grass' | 'metal' | 'wood' */

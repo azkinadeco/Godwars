@@ -12,7 +12,10 @@ ARGV = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["all"]
 WHAT = ARGV[0]
 
 WEAPONS = {"p90": (0.22, 0.74, 0.97), "kriss": (0.96, 0.25, 0.37), "m4a1": (0.98, 0.75, 0.14),
-           "uzi": (0.18, 0.83, 0.75), "ak47": (0.98, 0.45, 0.09), "magnum": (0.75, 0.52, 0.99)}
+           "uzi": (0.18, 0.83, 0.75), "ak47": (0.98, 0.45, 0.09), "magnum": (0.75, 0.52, 0.99),
+           "shotgun": (0.94, 0.27, 0.27), "sniper": (0.02, 0.71, 0.83), "bazooka": (0.96, 0.62, 0.04),
+           "dual_kriss": (0.93, 0.28, 0.6)}
+ONLY = ARGV[1:]
 BOMBS = {"solar": (0.98, 0.45, 0.09), "flash": (1.0, 0.94, 0.54), "arc": (0.22, 0.74, 0.97)}
 HEROES = {"thor": (0.22, 0.74, 0.97), "loki": (0.06, 0.73, 0.5), "hades": (0.66, 0.33, 0.97),
           "zeus": (0.98, 0.8, 0.08), "hela": (0.08, 0.72, 0.65), "valkyrie": (0.98, 0.45, 0.09)}
@@ -115,8 +118,21 @@ def render(sc, name):
 
 def do_weapons():
     for wid, col in WEAPONS.items():
+        if ONLY and wid not in ONLY:
+            continue
         sc = reset(480, 240)
-        objs = import_glb(os.path.join(ROOT, f"assets/models/weapon_{wid}.glb"))
+        if wid == "dual_kriss":
+            # akimbo: two Fenrir Fangs, the rear one offset back/down so both silhouettes read
+            objs = import_glb(os.path.join(ROOT, "assets/models/weapon_kriss.glb"))
+            second = import_glb(os.path.join(ROOT, "assets/models/weapon_kriss.glb"))
+            for o in second:
+                if o.parent is None:
+                    o.location.x -= 0.12
+                    o.location.y += 0.10
+                    o.location.z -= 0.07
+            objs += second
+        else:
+            objs = import_glb(os.path.join(ROOT, f"assets/models/weapon_{wid}.glb"))
         mn, mx = bbox(objs)
         c = (mn + mx) / 2
         size = mx - mn

@@ -18,6 +18,7 @@ description: >-
 - `js/combat.js` — Ballistics, PB 3-hit melee lunge, eliminations, Classic 10v10 TDM scoring (first to 60 kills) & 3-second auto-respawn.
 - `js/main.js` — `GodWarsGame`: game loop, Titan Warship launch bay sequence, 12–16s Apex skydive physics, input, HUD updates.
 - `js/lobby.js` — Lobby v4 stage, 360° drag-to-rotate hero showcase, camera choreography, High-mode 2-frame shadow throttle (`dpr: 1.25`, `shadows: 1536`), and iPhone/Desktop PWA install + offline HD asset downloader.
+- `js/perf.js` — `GWPerf`: map-wide instancing of repeated static props, transform freezing, first-person arm merge, loot/bot-shadow distance LOD, match teardown disposal (see `docs/ARCHITECTURE.md`).
 - `js/post.js` — HDR bloom + ACES tone mapping + unsharp mask (`sceneRT.samples = 2`, cached `_sizeVec`).
 - `sw.js` & `manifest.json` — Offline-first PWA (`CACHE_NAME = 'godwars-asgard-v13'`), Cache-First for `.glb/.mp3/.webp/.jpg/.png`, Network-First for HTML/JS/CSS.
 
@@ -29,7 +30,9 @@ Always invoke the full app binary (never the `~/.local/bin/blender` symlink):
 Key generator scripts in `tools/`:
 - `tools/blender_generate_titan_ship.py` → `assets/models/ship_titan.glb` (pass `-- --no-render` to skip Cycles preview)
 - `tools/blender_generate_apex_buildings.py` → `bldg_valhalla_pavilion.glb`, `bldg_forge_foundry.glb`, `bldg_skydocks_hangar.glb`, `bldg_helheim_bastion.glb`
-- `tools/blender_generate_classic_arena.py` → `assets/models/map_classic_arena.glb`
+- `tools/blender_generate_classic_arena.py` → `assets/models/map_classic_arena.glb` (no UVs: `AsgardWorld._dressClassicArena` box-projects UVs + PBR at load)
+- `tools/blender_generate_weapons_v2.py [ids… --out DIR]` → `weapon_{m4a1,ak47,p90,kriss,uzi,magnum,shotgun,sniper,bazooka}.glb` (`dual_kriss` = two kriss GLBs); keep grip anchors in sync with `GRIPS` in `js/anim.js` and `js/models.js`
+- `tools/blender_render_ui_thumbs.py -- weapons [ids…]` → `assets/ui/wep_*.webp`
 
 ### Blender Conventions
 - Unified PBR Material Bible: warm marble, dark slate, obsidian, brushed gold, dark steel, and emissive accents (`glow_gold`, `glow_lava`, `glow_cyan`, `glow_hel`, `glow_blue`, `glow_red`). Avoid flat toon vertex-painted red roofs.
@@ -56,7 +59,7 @@ Key generator scripts in `tools/`:
 Before pushing any change:
 1. Run syntax check on all modified JS files:
    ```bash
-   for f in js/ai.js js/anim.js js/audio.js js/combat.js js/data.js js/lobby.js js/main.js js/models.js js/post.js js/world.js sw.js; do node --check "$f" || exit 1; done
+   for f in js/*.js sw.js; do node --check "$f" || exit 1; done
    ```
 2. Verify CSS brace balance (`{` count === `}` count) and `manifest.json` JSON validity.
 3. Verify new GLB headers start with `glTF`.
