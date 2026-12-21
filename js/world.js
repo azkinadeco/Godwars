@@ -335,6 +335,44 @@ class AsgardWorld {
     });
   }
 
+  /**
+   * PBR-dress untextured Blender GLBs (no UVs, flat colours) by material name. UVs are generated in
+   * the vertex shader from world position (box projection), so one shared geometry/material works
+   * for every instance whatever its non-uniform scale (building shells are a unit cube scaled per
+   * building). spec: { matName: { tex, tile, tint, metal?, rough?, nscale? } }
+   */
+  _dressGLBWorldUV(glb, spec) {
+    const MF = window.ModelFactory;
+    if (!MF || !MF.getPBR || !glb) return;
+    glb.traverse(c => {
+      if (!c.isMesh || !c.material) return;
+      (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => {
+        const d = spec[m.name];
+        if (!d || m.userData.gwDressed || !m.isMeshStandardMaterial) return;
+        const set = MF.getPBR(d.tex);
+        m.map = set.map;
+        m.normalMap = set.normalMap;
+        if (m.normalScale) m.normalScale.set(d.nscale || 0.8, d.nscale || 0.8);
+        if (d.tint !== undefined) m.color.setHex(d.tint).convertSRGBToLinear();
+        if (d.metal !== undefined) m.metalness = d.metal;
+        if (d.rough !== undefined) m.roughness = d.rough;
+        const tile = 1 / (d.tile || 3);
+        m.onBeforeCompile = (sh) => {
+          sh.uniforms.gwTile = { value: tile };
+          sh.vertexShader = 'uniform float gwTile;\n' + sh.vertexShader.replace('#include <uv_vertex>', `
+            #ifdef USE_UV
+              vec3 gwWP = (modelMatrix * vec4(position, 1.0)).xyz;
+              vec3 gwN = abs(mat3(modelMatrix) * normal);
+              vUv = (gwN.y >= gwN.x && gwN.y >= gwN.z ? gwWP.xz : (gwN.x >= gwN.z ? gwWP.zy : gwWP.xy)) * gwTile;
+            #endif`);
+        };
+        m.customProgramCacheKey = () => 'gwWorldUV';
+        m.userData.gwDressed = true;
+        m.needsUpdate = true;
+      });
+    });
+  }
+
   /** footstep surface for a material: 'stone' | 'grass' | 'metal' | 'wood' */
   _surfaceKind(m) {
     const M = this.mats || {};
@@ -726,7 +764,7 @@ class AsgardWorld {
       shellGrp.position.set(cx, 0, cz);
       shellGrp.scale.set(width, roofY, depth);
       this.scene.add(shellGrp);
-      window.ModelFactory.attachBlenderGLB(archId, shellGrp);
+      window.ModelFactory.attachBlenderGLB(archId, shellGrp, (glb) => this._dressGLBWorldUV(glb, AsgardWorld.BLDG_DRESS));
     }
 
     // ---- roof: parapet with trim coping, plant boxes / vents as cover
@@ -969,7 +1007,7 @@ class AsgardWorld {
       archGroup.rotation.y = angle;
       this.scene.add(archGroup);
       if (window.ModelFactory && window.ModelFactory.attachBlenderGLB) {
-        window.ModelFactory.attachBlenderGLB('prop_asgard_archway', archGroup, (glb) => this.addGLBColliders(archGroup, glb));
+        window.ModelFactory.attachBlenderGLB('prop_asgard_archway', archGroup, (glb) => { this._dressGLBWorldUV(glb, AsgardWorld.BLDG_DRESS); this.addGLBColliders(archGroup, glb); });
       }
     });
   }
@@ -2176,20 +2214,22 @@ class AsgardWorld {
           vec3 V = cameraPosition - vWP; float dist = length(V); V /= max(dist, 1e-3);
           vec3 N = normalize(vec3(rel.x, 0.0, rel.y));
           float fres = 1.0 - abs(dot(N, V));
-          float wob = gwN(vec2(arc * 0.035, uTime * 0.25)) * 3.0;
-          float band = pow(0.5 + 0.5 * sin(y * 0.3 - uTime * 2.2 + wob), 5.0);
-          float band2 = pow(0.5 + 0.5 * sin(y * 0.09 - uTime * 1.1 + wob * 0.5), 4.0);
-          float st = smoothstep(0.58, 0.95, gwN(vec2(arc * 0.16, y * 0.012 - uTime * 0.45)));
-          float foot = 1.0 - smoothstep(0.0, 16.0, y);
-          float hFade = 1.0 - smoothstep(12.0, 150.0, y);
+          // Rising energy haze: soft billows + vertical streaks + one slow broad pulse. (The old thin
+          // sin(y*0.3) bands read as red scribbles across every horizon.)
+          float rise = gwN(vec2(arc * 0.045, y * 0.018 - uTime * 0.32));
+          rise = rise * 0.65 + 0.35 * gwN(vec2(arc * 0.13, y * 0.05 - uTime * 0.6));
+          float st = smoothstep(0.6, 1.0, gwN(vec2(arc * 0.55, y * 0.0035 - uTime * 0.22)));
+          float band = pow(0.5 + 0.5 * sin(y * 0.055 - uTime * 0.8 + rise * 2.5), 8.0);
+          float foot = 1.0 - smoothstep(0.0, 14.0, y);
+          float hFade = 1.0 - smoothstep(18.0, 160.0, y);
           float nearK = 0.3 + 0.7 * smoothstep(1.5, 22.0, dist);  // walking through it doesn't blind you
-          float farK = 1.0 - 0.25 * smoothstep(260.0, 620.0, dist);
-          float lowK = 1.0 - smoothstep(10.0, 70.0, y);            // grazing build-up only on the lower curtain (no arcs across the sky)
-          float a = (0.17 + 0.3 * fres * fres * lowK + 0.16 * band + 0.1 * band2 + 0.14 * st + 0.26 * foot) * hFade * nearK * farK;
+          float farK = 1.0 - 0.3 * smoothstep(260.0, 620.0, dist);
+          float lowK = 1.0 - smoothstep(10.0, 80.0, y);
+          float a = (0.15 + 0.32 * fres * fres * lowK + 0.14 * rise + 0.12 * st + 0.07 * band + 0.3 * foot) * hFade * nearK * farK;
           vec3 deep = vec3(0.55, 0.02, 0.05), hot = vec3(0.95, 0.13, 0.09);
-          vec3 col = mix(deep, hot, clamp(band * 0.9 + st * 0.45 + foot * 0.35, 0.0, 1.0));
+          vec3 col = mix(deep, hot, clamp(rise * 0.55 + st * 0.4 + band * 0.4 + foot * 0.45, 0.0, 1.0));
           if (uLinear > 0.5) {                               // HDR target blends in linear: gamma-decode, tame alpha, let bands bloom
-            col = pow(col, vec3(2.2)) * (1.0 + 0.9 * band + 0.5 * foot);
+            col = pow(col, vec3(2.2)) * (1.0 + 0.5 * band + 0.4 * st + 0.6 * foot);
             a *= 0.6;
           }
           gl_FragColor = vec4(col, clamp(a, 0.0, 0.8));
@@ -3253,4 +3293,16 @@ class AsgardWorld {
   }
 }
 
+// Texture sets for the untextured Blender building shells / landmarks (see _dressGLBWorldUV).
+// Flat e4e1dc marble at roughness 0.42 blew out to pure white slabs in sunlight; metals without an
+// env map read as flat dark grey. Tints are sRGB, tuned for the albedo maps' mid-grey average.
+AsgardWorld.BLDG_DRESS = {
+  bldg_marble:   { tex: 'marble',      tile: 4.0, tint: 0xcfc9bd, metal: 0.0,  rough: 0.62 },
+  bldg_steel:    { tex: 'metal_panel', tile: 2.4, tint: 0xa3acb8, metal: 0.5,  rough: 0.5 },
+  bldg_gold:     { tex: 'metal_panel', tile: 2.0, tint: 0xe8c784, metal: 0.6, rough: 0.42, nscale: 0.45 },
+  bldg_slate:    { tex: 'stone_tiles', tile: 2.8, tint: 0x6f7784, metal: 0.05, rough: 0.7 },
+  bldg_obsidian: { tex: 'basalt',      tile: 3.2, tint: 0x6b7380, metal: 0.1,  rough: 0.62 },
+  arch_marble:   { tex: 'marble',      tile: 3.0, tint: 0xd8d3c9, metal: 0.0,  rough: 0.55 },
+  arch_gold:     { tex: 'metal_panel', tile: 1.6, tint: 0xf0cf6a, metal: 0.6, rough: 0.38, nscale: 0.4 }
+};
 window.AsgardWorld = AsgardWorld;

@@ -3957,14 +3957,24 @@ class GodWarsGame {
     const feed = document.getElementById('pickup-feed');
     if (!feed) return;
     const iconKind = item ? (item.kind === 'heal' ? item.id : item.kind) : 'ammo';
+    // Per-frame callers (an ally reviving you, auto-loot) repeat the same text: extend the last row
+    // instead of stacking four identical lines.
+    const last = feed.lastElementChild;
+    if (last && last._gwLabel === label && !last.classList.contains('out')) {
+      clearTimeout(last._gwT1); clearTimeout(last._gwT2);
+      last._gwT1 = setTimeout(() => last.classList.add('out'), 2200);
+      last._gwT2 = setTimeout(() => last.remove(), 2600);
+      return;
+    }
     const row = document.createElement('div');
+    row._gwLabel = label;
     row.className = 'pf-row';
     row.style.setProperty('--lc', (item && item.color) || '#e2e8f0');
     row.innerHTML = `<span class="pf-ico">${this.lootIcon(iconKind)}</span><span>${label}</span>`;
     feed.appendChild(row);
     while (feed.children.length > 4) feed.removeChild(feed.firstChild);
-    setTimeout(() => row.classList.add('out'), 2200);
-    setTimeout(() => row.remove(), 2600);
+    row._gwT1 = setTimeout(() => row.classList.add('out'), 2200);
+    row._gwT2 = setTimeout(() => row.remove(), 2600);
   }
 
   // Minor notice: tiny text line, no box (used for door/fire-mode/equip chatter)
