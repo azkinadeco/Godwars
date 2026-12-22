@@ -84,6 +84,7 @@
         if (o.castShadow) b.cast++;
       });
       let made = 0, removed = 0;
+      const dropped = [];
       const tmp = new THREE.Matrix4();
       buckets.forEach(b => {
         if (b.list.length < minCount) return;
@@ -112,13 +113,14 @@
         inst.matrixAutoUpdate = false;
         inst.updateMatrix();
         scene.add(inst);
-        b.list.forEach(m => { m.parent.remove(m); removed++; });
+        b.list.forEach(m => { m.parent.remove(m); removed++; dropped.push(m.geometry); });
         made++;
       });
       // drop the GLB wrapper groups that are now empty
       const empties = [];
       scene.traverse(o => { if (o !== scene && o.type !== 'Mesh' && !o.isLight && !o.isCamera && o.children.length === 0 && !dyn.has(o) && onlyNameKeys(o.userData) && (o.type === 'Group' || o.type === 'Object3D')) empties.push(o); });
       empties.forEach(o => o.parent && o.parent.remove(o));
+      this.disposeUnreferenced(scene, dropped);
       const ms = (performance.now() - t0).toFixed(0);
       console.info(`[GWPerf] instanced ${removed} meshes -> ${made} InstancedMesh in ${ms}ms`);
       return { removed, made };
@@ -248,12 +250,27 @@
 
     // Each bot is ~12 draw calls and was drawn a second time into the sun shadow map at any range.
     // Past `range` metres the shadow is a few texels: stop casting it (restored when they come close).
+    // Procedural placeholders that a GLB replaced (flagged gwReplacedByGLB, hidden for good) still sat in
+    // the graph: ~52 of a bot's ~87 nodes, each re-multiplied every frame. Detach them.
+    pruneReplaced(root) {
+      if (!root) return 0;
+      const dead = [];
+      root.traverse(o => { if (o !== root && o.userData.gwReplacedByGLB && !o.visible && o.parent) dead.push(o); });
+      // detached nodes are out of reach of the match-teardown disposal: free their buffers now
+      // (dispose only drops GPU copies; a shared geometry re-uploads if it is drawn again)
+      for (const o of dead) { o.parent.remove(o); this.disposeTree(o); }
+      return dead.length;
+    },
+
     botShadowLOD(bots, camPos, range = 55) {
       if (!bots || !camPos) return;
       const r2 = range * range;
+      const now = performance.now();
       for (let i = 0; i < bots.length; i++) {
         const b = bots[i], m = b && b.mesh;
         if (!m || !b.position) continue;
+        // weapons are swapped on loot, so re-check every few seconds (a traverse of ~40 nodes)
+        if (!(m.userData._gwPruneAt > now)) { m.userData._gwPruneAt = now + 3000; this.pruneReplaced(m); }
         const dx = b.position.x - camPos.x, dz = b.position.z - camPos.z;
         const far = dx * dx + dz * dz > r2;
         if (b._gwShadowFar === far) continue;
@@ -313,14 +330,54 @@
 
     // Free GPU buffers of a discarded match scene. Shared GLB-cache geometry is fine to dispose:
     // three.js re-uploads it on next use. Textures are kept (cached & reused across matches).
-    disposeTree(root) {
-      const geos = new Set(), mats = new Set();
+    // Free GPU copies of geometries a pass took out of the scene (merged/instanced originals, and
+    // earlier static batches re-merged by the 7 s sweep: ~400 orphaned buffers per match before).
+    disposeUnreferenced(scene, geos) {
+      if (!geos || !geos.length) return 0;
+      const used = new Set();
+      scene.traverse(o => { if (o.geometry) used.add(o.geometry); });
+      let n = 0;
+      for (const g of new Set(geos)) if (g && !used.has(g)) { try { g.dispose(); n++; } catch (e) {} }
+      return n;
+    },
+
+    // Textures owned by long-lived caches (PBR sets, GLB library, model factory) survive teardown.
+    _sharedTextures() {
+      const keep = new Set(), MF = window.ModelFactory;
+      const add = (v, d) => {
+        if (!v || d > 2) return;
+        if (v.isTexture) { keep.add(v); return; }
+        if (typeof v === 'object' && !v.isObject3D) for (const k in v) add(v[k], d + 1);
+      };
+      if (MF) {
+        add(MF._texCache, 0);
+        for (const k in (MF._glbCache || {})) {
+          const c = MF._glbCache[k];
+          if (c && c.scene) c.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { for (const p in m) if (m[p] && m[p].isTexture) keep.add(m[p]); }); });
+        }
+      }
+      return keep;
+    },
+
+    // Free GPU buffers of a discarded match scene: geometries, materials and the per-match textures
+    // (canvas skies, banners, lava…: +~118 per match before). Disposing something still in use only
+    // costs a re-upload, never breaks rendering.
+    disposeTree(root, keepTextures) {
+      const geos = new Set(), mats = new Set(), skels = new Set();
       root.traverse(o => {
         if (o.geometry) geos.add(o.geometry);
         if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m));
         if (o.isInstancedMesh && o.dispose) { try { o.dispose(); } catch (e) {} }
+        // each bot rig owns a bone DataTexture, each shadow-casting light a depth render target
+        if (o.isSkinnedMesh && o.skeleton && !skels.has(o.skeleton)) { skels.add(o.skeleton); try { o.skeleton.dispose(); } catch (e) {} }
+        if (o.isLight && o.shadow && o.shadow.map) { try { o.shadow.map.dispose(); } catch (e) {} o.shadow.map = null; }
       });
       geos.forEach(g => { try { g.dispose(); } catch (e) {} });
+      if (keepTextures) {
+        mats.forEach(m => {
+          for (const p in m) { const t = m[p]; if (t && t.isTexture && !keepTextures.has(t)) { try { t.dispose(); } catch (e) {} } }
+        });
+      }
       mats.forEach(m => { try { m.dispose(); } catch (e) {} });
       return geos.size;
     }

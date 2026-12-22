@@ -168,6 +168,7 @@ class GodWarsGame {
     if (window.ModelFactory && window.ModelFactory.getPBR) ['grass', 'rock', 'dirt', 'concrete', 'marble', 'stone_tiles', 'metal_panel', 'basalt', 'roof'].forEach(n => window.ModelFactory.getPBR(n));
     // Showcase stage: dusk vista over Asgard's peaks, stone dais, warm key + cool rim lights.
     this.lobbyScene = new THREE.Scene();
+    this.lobbyScene.matrixAutoUpdate = false;
     const HORIZON = 0xd9a777;
     this.lobbyScene.background = new THREE.Color(0x1b2a44);
     this.lobbyScene.fog = new THREE.Fog(0x3a4660, 9, 60);
@@ -947,6 +948,10 @@ class GodWarsGame {
   initGameRenderer() {
     const canvas = document.getElementById('game-canvas');
     this.scene = new THREE.Scene();
+    // The scene root never moves. Left on auto-update it re-flags itself every frame and three.js then
+    // forces a world-matrix multiply on EVERY descendant, which made GWPerf.freezeStatic useless
+    // (multiplyMatrices + updateMatrixWorld were ~17% of frame CPU).
+    this.scene.matrixAutoUpdate = false;
     this.camera = new THREE.PerspectiveCamera(this.fov, window.innerWidth / window.innerHeight, 0.08, 900);
     this.camera.rotation.order = 'YXZ';
 
@@ -1461,10 +1466,11 @@ class GodWarsGame {
     if (window.GWPerf) window.GWPerf._lod = null; // drop references into the discarded scene
     // Free the previous match's GPU buffers (every match leaked ~1,200 geometries before).
     const oldChildren = this.scene.children.slice();
+    const keepTex = window.GWPerf ? window.GWPerf._sharedTextures() : null;
     oldChildren.forEach(ch => {
       this.scene.remove(ch);
       if (ch === this.camera) return;
-      if (window.GWPerf) window.GWPerf.disposeTree(ch);
+      if (window.GWPerf) window.GWPerf.disposeTree(ch, keepTex);
       else if (ch && ch.name === 'static_batch' && ch.geometry) { try { ch.geometry.dispose(); } catch (e) {} }
     });
     this.scene.add(this.camera);
@@ -1671,6 +1677,9 @@ class GodWarsGame {
     // Spawn AI Contenders & Allied Trio Squadmates
     this.bots = [];
     this.allies = [];
+    // Nameplate DOM nodes belong to the previous match's allies: drop them or old squadmates' tags
+    // (e.g. 5v5 teammates) keep floating on screen in the next match.
+    { const tl = document.getElementById('ally-nameplates-layer'); if (tl) tl.innerHTML = ''; this._squadHtmlCache = null; }
     const heroKeys = Object.keys(window.GODWARS_DATA.HEROES);
     const weaponKeys = Object.keys(window.GODWARS_DATA.WEAPONS);
     const botNames = window.GODWARS_DATA.BOT_NAMES;
@@ -5077,8 +5086,24 @@ class GodWarsGame {
       }
       const totalAlive = this.isFiringRange ? 6 : aliveBots + (p.alive ? 1 : 0);
       const totalCap = this.isClassicMode ? 10 : (window.GODWARS_DATA.MATCH_CONFIG.totalPlayers || 16);
-      setTxt('hud-squads-count', this.isFiringRange ? '1' : `${livingTeams.size}`);
-      setTxt('hud-alive-count', this.isOnline && window.NET ? `${window.NET.remotes.size + 1} ONLINE` : this.isFiringRange ? 'TRAINING' : `${totalAlive}/${totalCap}`);
+      // 5v5 TDM has no squads to count and respawns everyone: show the team score instead.
+      const tdm = this.isClassicMode && this.classicScore;
+      const lblMode = tdm ? 'tdm' : 'br';
+      if (this._counterLblMode !== lblMode) {
+        this._counterLblMode = lblMode;
+        const l1 = document.getElementById('hud-squads-count'), l2 = document.getElementById('hud-alive-count');
+        if (l1 && l1.previousElementSibling) l1.previousElementSibling.textContent = tdm ? 'ASGARD' : 'SQUADS';
+        if (l2 && l2.previousElementSibling) l2.previousElementSibling.textContent = tdm ? 'HELHEIM' : 'ALIVE';
+        if (l1) l1.style.color = tdm ? '#38bdf8' : '';
+        if (l2) l2.style.color = tdm ? '#f43f5e' : '';
+      }
+      if (tdm) {
+        setTxt('hud-squads-count', `${this.classicScore.blue}`);
+        setTxt('hud-alive-count', `${this.classicScore.red}/${this.classicScore.target}`);
+      } else {
+        setTxt('hud-squads-count', this.isFiringRange ? '1' : `${livingTeams.size}`);
+        setTxt('hud-alive-count', this.isOnline && window.NET ? `${window.NET.remotes.size + 1} ONLINE` : this.isFiringRange ? 'TRAINING' : `${totalAlive}/${totalCap}`);
+      }
       setTxt('hud-kills-count', p.kills);
       setTxt('hud-damage-count', Math.round(p.damageDealt));
       setTxt('hud-kill-leader', this.killLeader ? `👑 ${this.killLeader.name} (${this.killLeader.kills})` : `👑 NONE`);

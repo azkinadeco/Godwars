@@ -184,6 +184,7 @@
       });
 
       let merged = 0, removed = 0;
+      const dropped = [];
       buckets.forEach(b => {
         if (b.list.length < 2) return;
         const geo = mergeBucket(b.list, b.sig.split('|'));
@@ -193,9 +194,10 @@
         mesh.matrixAutoUpdate = false;
         mesh.name = 'static_batch';
         scene.add(mesh);
-        b.list.forEach(m => { m.parent.remove(m); removed++; });
+        b.list.forEach(m => { m.parent.remove(m); removed++; dropped.push(m.geometry); });
         merged++;
       });
+      if (window.GWPerf) window.GWPerf.disposeUnreferenced(scene, dropped);
       if (deep) {
         // prune empty static ancestors
         let pruned = true;

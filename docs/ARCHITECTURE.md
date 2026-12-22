@@ -28,7 +28,8 @@ come from nowhere, search `lobby.js` for `P.<method>` first.
 
 ## Frame (in match)
 
-`lobby.js` frame cap + shadow throttle → `GodWarsGame.loop`:
+`lobby.js` frame cap + performance governor (Auto quality: pixel ratio / shadow refresh / clutter
+distance follow measured frame time) + shadow throttle → `GodWarsGame.loop`:
 dropship → player (or spectator / squad respawn) → `GWPerf` culling every 10 frames → bots →
 `HeroAnim.updateActors` → combat → ring → sun follows player → HUD → minimap (15 Hz) → PostFX render.
 
@@ -39,6 +40,13 @@ dropship → player (or spectator / squad respawn) → `GWPerf` culling every 10
 3. `StaticBatcher.batch()` merges what exists now.
 4. `StaticBatcher.batchWhenGLBReady()` waits for GLBs, then runs the deep merge,
    `GWPerf.instanceRepeats` and `GWPerf.freezeStatic`; it sweeps once more 7 s later for late loads.
+
+### Teardown / GPU memory
+`GWPerf.disposeTree(root, GWPerf._sharedTextures())` frees geometries, materials, per-match textures,
+skeleton bone textures and light shadow maps. Anything a pass removes from the graph (merged or
+instanced originals, re-merged batches, pruned GLB placeholders) must be disposed at that moment via
+`GWPerf.disposeUnreferenced` / `disposeTree`: teardown can no longer reach it. Check with a 5-match
+loop: `renderer.info.memory.geometries` must stay flat.
 
 ### Rules for code that touches the scene
 - Anything that moves, animates, opens or gets picked up **must be reachable from game state**

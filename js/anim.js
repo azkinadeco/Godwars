@@ -822,6 +822,21 @@
     mesh.userData._gwCastShadow = on;
     mesh.traverse(c => { if (c.isMesh && !c.material?.transparent) c.castShadow = on; });
   }
+  const _baseUMW = THREE.Object3D.prototype.updateMatrixWorld;
+  function _skippableUMW(force) {
+    if (this.userData._gwMWSkip) {
+      if (this.matrixAutoUpdate) this.updateMatrix();
+      if (this.parent) this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix);
+      else this.matrixWorld.copy(this.matrix);
+      this.matrixWorldNeedsUpdate = true; // forces the whole sub-tree to refresh once un-skipped
+      return;
+    }
+    _baseUMW.call(this, force);
+  }
+  function _patchBotMatrixWorld(mesh) {
+    if (mesh.updateMatrixWorld !== _skippableUMW) mesh.updateMatrixWorld = _skippableUMW;
+  }
+
   function updateActors(game, dt) {
     const cam = game.camera ? game.camera.position : null;
     if (game.camera) game.camera.getWorldDirection(_camFwd);
@@ -852,6 +867,10 @@
         if (d > 16) behind = (dx * _camFwd.x + dz * _camFwd.z) / d < -0.22;
       }
       const tooFar = !b.skydiving && !b.isAlly && d > cullDist;
+      // ~75 nodes per bot: unseen bodies (culled, or behind the camera with no shadow) only refresh
+      // their root transform; the full sub-tree catches up the frame they come back into view.
+      _patchBotMatrixWorld(mesh);
+      mesh.userData._gwMWSkip = tooFar || (behind && d > 38);
       if (tooFar) {
         if (mesh.visible) mesh.visible = false;
         continue;
