@@ -165,7 +165,8 @@ class AIContender {
         this.mesh.rotation.y = Math.atan2(toP.x, toP.z);
       }
       if (this.bleedoutTimer <= 0) {
-        this.game.combat.handleElimination(null, this, 'Bleedout');
+        const kb = this.knockedBy && this.knockedBy.alive ? this.knockedBy : null;
+        this.game.combat.handleElimination(kb, this, 'Bleedout');
       }
       return;
     }
@@ -377,7 +378,8 @@ class AIContender {
             this.game.player.position.z + Math.cos(formAngle) * 8.5
           );
         }
-      } else if (!this.currentEnemy && this.position.distanceTo(this.moveTarget) < 5) {
+      } else if (!this.currentEnemy && Math.hypot(this.position.x - this.moveTarget.x, this.position.z - this.moveTarget.z) < 5) {
+        // (horizontal: waypoints sit at y = 0, so a 3D check never fired on upper floors and bots idled there)
         const r = Math.random() * (this.game.ringRadius * 0.72);
         const a = Math.random() * Math.PI * 2;
         this.moveTarget.set(
@@ -459,6 +461,10 @@ class AIContender {
         this.mesh.rotation.y = Math.atan2(toWay.x, toWay.z);
       }
     }
+
+    // Bots have no navmesh: inside a building, wall-sliding toward a far waypoint can pin them to an
+    // inner wall for minutes. Progress watchdog -> walk out through the nearest door (doors auto-open).
+    this._updateStuckEscape(dt, moveVec);
 
     // P0-4 FIXED: Smart Wall-Sliding & Obstacle Steering so bots never get stuck on building walls!
     if (this.wallAvoidTimer > 0 && this.wallAvoidDir) {
@@ -559,6 +565,82 @@ class AIContender {
       this.shield = Math.min(this.maxShield, this.shield + 5 * dt);
       this.hp = Math.min(this.maxHp, this.hp + 3 * dt);
     }
+  }
+
+  _updateStuckEscape(dt, moveVec) {
+    const fighting = this.currentEnemy && !this.unarmed;
+    if (this._escT > 0) {
+      if (fighting) { this._escT = 0; return; }
+      this._escT -= dt;
+      const dx = this._escTarget.x - this.position.x, dz = this._escTarget.z - this.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1.6) {
+        if (this._escStage === 1 && this._escOut) { this._escTarget.copy(this._escOut); this._escStage = 2; }
+        else this._escT = 0;
+      } else {
+        moveVec.set(dx / d, 0, dz / d);
+        this.mesh.rotation.y = Math.atan2(dx, dz);
+      }
+      return;
+    }
+    if (fighting || moveVec.lengthSq() < 0.01) { this._wdT = 0; return; }
+    this._wdT = (this._wdT || 0) + dt;
+    if (this._wdT < 1.6) return;
+    this._wdT = 0;
+    // progress = getting closer to the goal (moving around, e.g. a failed door detour, does not count)
+    const goal = this.moveTarget;
+    const dGoal = Math.hypot(goal.x - this.position.x, goal.z - this.position.z);
+    const newGoal = !this._wdGoal || Math.hypot(goal.x - this._wdGoal.x, goal.z - this._wdGoal.z) > 6;
+    (this._wdGoal || (this._wdGoal = new THREE.Vector3())).copy(goal);
+    const prev = this._wdDist;
+    this._wdDist = dGoal;
+    if (newGoal || prev === undefined || dGoal < prev - 1.0) { this._stuckStrikes = 0; return; }
+    this._stuckStrikes = (this._stuckStrikes || 0) + 1;
+    this._escTarget = this._escTarget || new THREE.Vector3();
+    // Upper floors / roofs (bots land there from the drop) have no door and bots cannot take stairs.
+    // After ~6 s of no progress, and only where the player cannot see it, set the bot down outside.
+    if (this._stuckStrikes >= 4 && this._unstickOutside()) { this._stuckStrikes = 0; return; }
+    let best = null, bd = 30;
+    for (const door of (this.game.world.doors || [])) {
+      if (door.broken || door === this._lastEscDoor || Math.abs((door.y || 0) - this.position.y) > 2.5) continue;
+      const d = Math.hypot(door.closedX - this.position.x, door.closedZ - this.position.z);
+      if (d < bd) { bd = d; best = door; }
+    }
+    if (best) {
+      this._lastEscDoor = best;
+      this._escTarget.set(best.closedX, 0, best.closedZ);
+      const ox = best.closedX - this.position.x, oz = best.closedZ - this.position.z, ol = Math.hypot(ox, oz) || 1;
+      this._escOut = (this._escOut || new THREE.Vector3()).set(best.closedX + ox / ol * 4, 0, best.closedZ + oz / ol * 4);
+      this._escStage = 1; this._escT = 6;
+    } else {
+      const a = Math.random() * Math.PI * 2;
+      this._escTarget.set(this.position.x + Math.cos(a) * 12, 0, this.position.z + Math.sin(a) * 12);
+      this._escOut = null; this._escStage = 2; this._escT = 2.5;
+    }
+  }
+
+  _unstickOutside() {
+    const P = this.game.player;
+    if (P && P.alive && Math.hypot(P.position.x - this.position.x, P.position.z - this.position.z) < 45) return false;
+    const W = this.game.world;
+    const bld = (W.buildings || []).find(b => Math.abs(this.position.x - b.cx) < b.width / 2 + 1 && Math.abs(this.position.z - b.cz) < b.depth / 2 + 1);
+    let x = this.position.x, z = this.position.z;
+    if (bld) {
+      // nearest outer face, 3 m clear of it
+      const dx = this.position.x - bld.cx, dz = this.position.z - bld.cz;
+      const ex = bld.width / 2 - Math.abs(dx), ez = bld.depth / 2 - Math.abs(dz);
+      if (ex < ez) x = bld.cx + Math.sign(dx || 1) * (bld.width / 2 + 3);
+      else z = bld.cz + Math.sign(dz || 1) * (bld.depth / 2 + 3);
+    } else {
+      const a = Math.random() * Math.PI * 2;
+      x += Math.cos(a) * 4; z += Math.sin(a) * 4;
+    }
+    const y = W.getGroundHeight(x, z, 0);
+    this.position.set(x, y, z);
+    this.velocity.set(0, 0, 0);
+    if (this.mesh) this.mesh.position.copy(this.position);
+    this._escT = 0;
+    return true;
   }
 
   updatePhysicsAndGround(dt) {

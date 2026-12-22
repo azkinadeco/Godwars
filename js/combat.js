@@ -1419,10 +1419,15 @@ class CombatManager {
     if (victim.hp <= 0 && victim.alive) {
       const hasTeammate = this.hasLivingSquadmate(victim);
       const hasSelfRevive = victim.shieldTier >= 4 && !victim.usedSelfRevive;
-      const canEnterKnockdown = !victim.isDummy && sourceName !== 'Ragnarok Storm Ring' && (hasTeammate || hasSelfRevive || !victim.isPlayer);
+      // Knockdown only exists when someone can pick you up (squadmate or gold self-revive). Bots used to
+      // be knocked even in Solos, then bled out 24 s later with no kill credit (bot kills stayed 0, so
+      // Kill Leader never triggered for them).
+      // 5v5 TDM is PB/CF/COD-paced: straight to elimination + respawn, no knockdown.
+      const canEnterKnockdown = !victim.isDummy && !this.game.isClassicMode && sourceName !== 'Ragnarok Storm Ring' && (hasTeammate || hasSelfRevive);
 
       if (canEnterKnockdown && !victim.knocked) {
         victim.knocked = true;
+        victim.knockedBy = attacker && attacker !== victim ? attacker : null; // bleedout credits the knocker
         victim.knockedHp = 80;
         victim.knockdownShieldHp = victim.shieldTier >= 3 ? 140 : 90;
         victim.bleedoutTimer = 24.0;
@@ -1493,6 +1498,12 @@ class CombatManager {
         kt.knocked = false;
         if (kt.mesh) kt.mesh.visible = false;
         this.spawnDeathBox(kt);
+        const kb = kt.knockedBy;
+        if (kb && kb !== kt && kb.alive && kb.teamId !== kt.teamId) {
+          kb.kills = (kb.kills || 0) + 1;
+          this.game.updateKillLeader(kb);
+          this.game.addKillFeed(kb.name, kt.name, 'Squad Wipe');
+        }
       });
 
       if (killer && killer.isPlayer && victim.teamId !== killer.teamId && this.game.gameMode === 'trios') {
