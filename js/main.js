@@ -1606,15 +1606,16 @@ class GodWarsGame {
     this.player.thirdPersonMesh = window.ModelFactory.createHeroModel(this.selectedHeroId);
     const diveTrail = new THREE.Group();
     const outerTrail = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.72, 11.5, 10, 1, true),
-      new THREE.MeshBasicMaterial({ color: hData.hexColor, transparent: true, opacity: 0.68, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+      // the chase camera looks down the trail: a thick opaque cone read as a white pillar mid-screen
+      new THREE.CylinderGeometry(0.08, 0.42, 8.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: hData.hexColor, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
     );
-    outerTrail.position.set(0, 5.8, 0);
+    outerTrail.position.set(0, 4.5, 0);
     const innerTrail = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.34, 9.5, 8, 1, true),
-      new THREE.MeshBasicMaterial({ color: hData.hexAccent || 0xffffff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+      new THREE.CylinderGeometry(0.03, 0.16, 7, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: hData.hexAccent || 0xffffff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
     );
-    innerTrail.position.set(0, 4.9, 0);
+    innerTrail.position.set(0, 3.8, 0);
     const auraRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.68, 0.06, 8, 20),
       new THREE.MeshBasicMaterial({ color: hData.hexColor, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })
@@ -5104,6 +5105,8 @@ class GodWarsGame {
         setTxt('hud-squads-count', this.isFiringRange ? '1' : `${livingTeams.size}`);
         setTxt('hud-alive-count', this.isOnline && window.NET ? `${window.NET.remotes.size + 1} ONLINE` : this.isFiringRange ? 'TRAINING' : `${totalAlive}/${totalCap}`);
       }
+      const airborne = !!(p.alive && (p.inDropship || p.skydiving || this.player.inDropship));
+      if (this._airborneCls !== airborne) { this._airborneCls = airborne; document.body.classList.toggle('gw-airborne', airborne); }
       setTxt('hud-kills-count', p.kills);
       setTxt('hud-damage-count', Math.round(p.damageDealt));
       setTxt('hud-kill-leader', this.killLeader ? `👑 ${this.killLeader.name} (${this.killLeader.kills})` : `👑 NONE`);

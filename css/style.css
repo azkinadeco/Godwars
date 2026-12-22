@@ -2742,7 +2742,7 @@ body.mobile-mode #hud-screen #hud-squadmates-list { top: 130px; left: calc(10px 
 /* mobile: weapon switch = two small chips next to RELOAD; tap a chip to swap */
 body.mobile-mode #hud-screen .hud-bottom-right {
   z-index: 13; left: auto; transform: none; top: auto;
-  right: calc(198px + env(safe-area-inset-right)); bottom: calc(8px + env(safe-area-inset-bottom));
+  right: calc(212px + env(safe-area-inset-right)); bottom: calc(8px + env(safe-area-inset-bottom));
   width: auto; flex-direction: row; gap: 4px; align-items: flex-end;
   transform: scale(var(--touch-scale, 1)); transform-origin: bottom right;
 }
@@ -2815,7 +2815,8 @@ body.mobile-mode #mobile-touch-controls #btn-touch-tactical { right: calc(22px +
 body.mobile-mode #mobile-touch-controls #btn-touch-ult      { right: calc(80px + env(safe-area-inset-right));  bottom: calc(210px + env(safe-area-inset-bottom)); width: 46px; height: 46px; left: auto; top: auto; }
 /* Heal & Bomb cleanly flank the bottom-center weapon dock */
 body.mobile-mode #mobile-touch-controls #btn-touch-heal     { left: calc(50% - 176px); right: auto; bottom: calc(14px + env(safe-area-inset-bottom)); width: 44px; height: 44px; top: auto; }
-body.mobile-mode #mobile-touch-controls #btn-touch-grenade  { left: calc(50% + 132px); right: auto; bottom: calc(14px + env(safe-area-inset-bottom)); width: 44px; height: 44px; top: auto; }
+/* grenade sits beside heal: at 50%+132px it landed on the weapon dock on 860px-wide phones */
+body.mobile-mode #mobile-touch-controls #btn-touch-grenade  { left: calc(50% - 122px); right: auto; bottom: calc(14px + env(safe-area-inset-bottom)); width: 44px; height: 44px; top: auto; }
 body.mobile-mode #mobile-touch-controls .touch-btn { transform-origin: center; }
 /* look zone stops above the bottom row so weapon chips stay tappable */
 body.mobile-mode #touch-look-zone { height: calc(100dvh - 116px); }
@@ -3465,3 +3466,16 @@ body.mobile-mode #kill-feed { max-width: 150px; font-size: 8.5px; }
 #hud-scope-overlay .scope-dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #22d3ee; box-shadow: 0 0 6px #22d3ee; }
 body.gw-scoped #crosshair-wrapper > :not(#crosshair-hitmarker) { opacity: 0 !important; }
 @media (prefers-reduced-motion: reduce) { #hud-scope-overlay { transition: none; } }
+
+/* ---- In the dropship / skydiving: only movement matters (Apex-style clean drop HUD) ---- */
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-fire,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-fire-left,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-ads,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-slide,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-reload,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-heal,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-grenade,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-melee,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-tactical,
+body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-ult,
+body.mobile-mode.gw-airborne #hud-screen .hud-bottom-right { opacity: 0 !important; pointer-events: none !important; }
