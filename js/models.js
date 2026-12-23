@@ -20,6 +20,30 @@ window.ModelFactory = {
     // On-demand progressive loading: prevents 34 simultaneous HTTP requests & RAM spikes on iPhone Safari!
   },
 
+  // Weapons are on screen the whole match but were only requested on first use, queued behind every
+  // world GLB the match start asks for: the player held the box placeholder gun for seconds. Warm
+  // them (and the chosen hero) one at a time while the lobby is idle.
+  warmCoreAssets() {
+    if (this._warmed) return;
+    this._warmed = true;
+    const list = ['weapon_m4a1', 'weapon_ak47', 'weapon_kriss', 'weapon_shotgun', 'weapon_sniper', 'weapon_p90', 'weapon_uzi', 'weapon_magnum', 'weapon_bazooka',
+      // then what pops in right after the drop: dropship, building shells, forests, boulders (~1.7 MB)
+      'ship_titan', 'bldg_valhalla_pavilion', 'bldg_forge_foundry', 'bldg_skydocks_hangar', 'bldg_helheim_bastion',
+      'prop_tree_lite', 'prop_pine_tree', 'prop_asgard_tree', 'rock_boulder_0', 'rock_boulder_1', 'rock_boulder_2', 'prop_yggdrasil_tree'];
+    const next = () => {
+      const g = window.GAME;
+      if (g && g.matchActive) { setTimeout(next, 4000); return; }   // never compete with a live match's loads
+      const name = list.shift();
+      if (!name) return;
+      if (this._glbCache[name]) { next(); return; }
+      if (!this._glbLoading[name]) this._loadSingleGLB(name);
+      const wait = this._glbLoading[name];
+      if (wait) wait.push(() => setTimeout(next, 120)); else setTimeout(next, 120);
+    };
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 200));
+    setTimeout(() => idle(next), 2500);
+  },
+
   _loadSingleGLB(assetName) {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
@@ -35,7 +59,9 @@ window.ModelFactory = {
       },
       undefined,
       () => {
+        const callbacks = this._glbLoading[assetName] || [];
         delete this._glbLoading[assetName];
+        callbacks.forEach(cb => { if (cb.length === 0) cb(); });   // warm-chain continuations only
       }
     );
   },

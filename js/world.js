@@ -373,6 +373,14 @@ class AsgardWorld {
     glb.traverse(c => {
       if (!c.isMesh || !c.material) return;
       (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => {
+        // shell glow strips (lava / gold / cyan / hel): at full emission the long diagonal braces of a
+        // scaled shell clipped to pale planks that read as glitches; keep them a dim inlay glow
+        if (/^bldg_glow/.test(m.name || '') && !m.userData.gwGlowTamed && m.isMeshStandardMaterial) {
+          m.userData.gwGlowTamed = true;
+          m.emissiveIntensity = Math.min(m.emissiveIntensity == null ? 1 : m.emissiveIntensity, 0.45);
+          m.color.multiplyScalar(0.35);
+          m.metalness = 0.6; m.roughness = 0.4;
+        }
         const d = spec[m.name];
         if (!d || m.userData.gwDressed || !m.isMeshStandardMaterial) return;
         const set = MF.getPBR(d.tex);
@@ -725,9 +733,20 @@ class AsgardWorld {
         else this.addSolidWall(c, y0, (s0 + s1) / 2, wallT, y1 - y0, s1 - s0, mat);
       };
       let cur = a0;
+      // pilaster on a pier: proud vertical trim + capital, gives the facade rhythm and depth (visual)
+      const pil = (p0, p1) => {
+        if (p1 - p0 < 1.1) return;
+        const pc = (p0 + p1) / 2, pw = Math.min(0.55, (p1 - p0) * 0.4), pd = wallT + 0.2;
+        const px = axis === 'X' ? pc : c, pz = axis === 'X' ? c : pc;
+        const geo = (len, hh, dd) => axis === 'X' ? new THREE.BoxGeometry(len, hh, dd) : new THREE.BoxGeometry(dd, hh, len);
+        vis(this._worldUV(geo(pw, h - 0.5, pd), pw, h - 0.5, pd), trimMat, px, baseY + (h - 0.5) / 2, pz);
+        vis(geo(pw + 0.22, 0.22, pd + 0.12), trimMat, px, baseY + h - 0.6, pz);           // capital
+        if (baseY < 0.5) vis(geo(pw + 0.18, 0.5, pd + 0.1), M.stone, px, 0.25, pz);       // base block
+      };
       ops.forEach(o => {
         const s0 = o.c - o.w / 2, s1 = o.c + o.w / 2;
         box(cur, s0, baseY, baseY + h);                               // pier
+        pil(cur, s0);
         if (o.kind === 'win') {
           box(s0, s1, baseY, baseY + SILL);                           // sill wall (mantle-able)
           box(s0, s1, baseY + HEAD, baseY + h);                       // header
@@ -744,6 +763,7 @@ class AsgardWorld {
         cur = s1;
       });
       box(cur, a1, baseY, baseY + h);
+      pil(cur, a1);
     };
 
     // ---- ground slab + stone plinth band

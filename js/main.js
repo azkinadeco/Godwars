@@ -169,6 +169,7 @@ class GodWarsGame {
     // Showcase stage: dusk vista over Asgard's peaks, stone dais, warm key + cool rim lights.
     this.lobbyScene = new THREE.Scene();
     this.lobbyScene.matrixAutoUpdate = false;
+    if (window.ModelFactory && window.ModelFactory.warmCoreAssets) window.ModelFactory.warmCoreAssets();
     const HORIZON = 0xd9a777;
     this.lobbyScene.background = new THREE.Color(0x1b2a44);
     this.lobbyScene.fog = new THREE.Fog(0x3a4660, 9, 60);
