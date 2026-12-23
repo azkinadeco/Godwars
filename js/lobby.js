@@ -104,6 +104,16 @@
     const govFloor = this.matchActive && this._gov && this._gov.level >= GOV_SCALE.length - 1;
     const shadowsOn = Q.shadows > 0 && !govFloor;
     if (this.renderer.shadowMap.enabled !== shadowsOn) { this.renderer.shadowMap.enabled = shadowsOn; dirty = true; }
+    // The sun must stop casting too: with shadowMap.enabled = false but castShadow still true, shaders
+    // keep sampling a shadow map that is never refreshed (and whose texture gets disposed/rebound on a
+    // size change), so the whole lit area flickered between "in shadow" and full sun (white flashes).
+    const sun = this.world && this.world.sunLight;
+    if (sun && sun.castShadow !== shadowsOn) {
+      sun.castShadow = shadowsOn;
+      if (!shadowsOn && sun.shadow && sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      dirty = true;
+    }
+    if (shadowsOn) this.renderer.shadowMap.needsUpdate = true;
     const wantShadowType = (q === 'ultra' && THREE.PCFSoftShadowMap !== undefined) ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (wantShadowType !== undefined && this.renderer.shadowMap.type !== wantShadowType) {
       this.renderer.shadowMap.type = wantShadowType;
@@ -188,6 +198,12 @@
     }
     this._lv4Last = now;
     this.lv4Governor(now);
+    // a new match builds a new sun with castShadow = true: keep it in step with the renderer's shadow switch
+    const sunL = this.matchActive && this.world && this.world.sunLight;
+    if (sunL && this.renderer && sunL.castShadow !== this.renderer.shadowMap.enabled) {
+      sunL.castShadow = this.renderer.shadowMap.enabled;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     // Performance: throttle shadow-map re-renders in BOTH match & lobby (50-67% fewer shadow draw calls)
     if (this.renderer && this.renderer.shadowMap && this.renderer.shadowMap.enabled) {
       if (this.qualityPreset !== 'ultra') {

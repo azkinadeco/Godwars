@@ -24,6 +24,27 @@ const _gwRidge = (x, z, oct = 5) => { let v = 0, amp = 0.5, f = 1; for (let i = 
 
 const _rockDummy = new THREE.Object3D();
 
+/**
+ * Ambient particle fix (the "white/yellow flicker" while playing and skydiving): PointsMaterial with
+ * size attenuation has no upper bound, so a mote drifting a few cm past the camera became a
+ * screen-filling additive square for a frame. Clamp the on-screen size, fade motes out within ~5 m
+ * of the camera and make them round + soft instead of square.
+ */
+function gwTamePoints(mat, maxPx = 18) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying float vGwNear;\n' + sh.vertexShader.replace('#include <logdepthbuf_vertex>',
+      `gl_PointSize = min(gl_PointSize, ${maxPx.toFixed(1)});
+      vGwNear = smoothstep(1.5, 5.0, -mvPosition.z);
+      #include <logdepthbuf_vertex>`);
+    sh.fragmentShader = 'varying float vGwNear;\n' + sh.fragmentShader.replace('#include <color_fragment>',
+      `#include <color_fragment>
+      vec2 gwPc = gl_PointCoord - 0.5;
+      diffuseColor.a *= (1.0 - smoothstep(0.08, 0.25, dot(gwPc, gwPc))) * vGwNear;`);
+  };
+  mat.customProgramCacheKey = () => 'gwTamePoints' + maxPx;
+  return mat;
+}
+
 class AsgardWorld {
   constructor(scene) {
     this.scene = scene;
@@ -1149,7 +1170,7 @@ class AsgardWorld {
     hemiLight.position.set(0, 180, 0);
     this.scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xffd6a0, 1.95);
+    const sunLight = new THREE.DirectionalLight(0xffd6a0, 1.45);
     sunLight.position.set(60, 95, 50);
     sunLight.castShadow = true;
     const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
@@ -2241,7 +2262,7 @@ class AsgardWorld {
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
-    this.asgardMotes = new THREE.Points(geo, mat);
+    this.asgardMotes = new THREE.Points(geo, gwTamePoints(mat));
     this.scene.add(this.asgardMotes);
   }
 
@@ -2474,13 +2495,9 @@ class AsgardWorld {
       pos.needsUpdate = true;
     }
 
-    // P0-3: Follow Player with Tight Directional Sun Shadow Camera for Crisp Shadows Everywhere!
-    if (this.sunLight && arguments[2]) {
-      const pPos = arguments[2];
-      this.sunLight.position.set(pPos.x + 55, pPos.y + 92, pPos.z + 48);
-      this.sunLight.target.position.set(pPos.x, pPos.y, pPos.z);
-      this.sunLight.target.updateMatrixWorld();
-    }
+    // (The sun follows the player in main.js. A block here used arguments[2] — which is the ring
+    // RADIUS, a number — as a position: it wrote NaN into the sun every frame, killing sunlight
+    // until main.js re-snapped it, which is what strobed the screen white.)
   }
 
   // Helper: Prevents Grass, Boulders, or Trees from EVER spawning inside Buildings, Plazas, or Roads!
@@ -3320,14 +3337,14 @@ class AsgardWorld {
     }
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
-    this.sunMotes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
+    this.sunMotes = new THREE.Points(moteGeo, gwTamePoints(new THREE.PointsMaterial({
       color: 0xfde047,
       size: 0.45,
       transparent: true,
       opacity: 0.72,
       blending: THREE.AdditiveBlending,
       depthWrite: false
-    }));
+    })));
     this.scene.add(this.sunMotes);
 
     const brazierSpots = [[-10, -14], [10, -14], [-10, 14], [10, 14], [-22, 0], [22, 0], [-102, 22], [-102, 48]];
@@ -3343,14 +3360,14 @@ class AsgardWorld {
     });
     const emberGeo = new THREE.BufferGeometry();
     emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
-    this.brazierEmbers = new THREE.Points(emberGeo, new THREE.PointsMaterial({
+    this.brazierEmbers = new THREE.Points(emberGeo, gwTamePoints(new THREE.PointsMaterial({
       color: 0xf97316,
       size: 0.52,
       transparent: true,
       opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false
-    }));
+    }), 14));
     this.scene.add(this.brazierEmbers);
   }
 }
