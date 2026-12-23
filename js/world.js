@@ -24,6 +24,7 @@ const _gwRidge = (x, z, oct = 5) => { let v = 0, amp = 0.5, f = 1; for (let i = 
 
 const _rockDummy = new THREE.Object3D();
 const _hazeTint = new THREE.Color(0.85, 0.93, 1.0);
+const _gwGrassM = new THREE.Matrix4(), _gwGrassQ = new THREE.Quaternion(), _gwGrassS = new THREE.Vector3(), _gwGrassP = new THREE.Vector3(), _gwGrassC = new THREE.Color(), _gwGrassUp = new THREE.Vector3(0, 1, 0);
 
 /**
  * Ambient particle fix (the "white/yellow flicker" while playing and skydiving): PointsMaterial with
@@ -101,6 +102,7 @@ class AsgardWorld {
     this.buildValkyrieSkyDocks();
     this.buildMidMapOutpostsAndFoliage();
     this.buildEuphoriaInstancedNature();
+    this.buildNearGrass();
     this.buildJumpPads();
     this.buildZiplinesAndJumpTower();
     this.buildArenaChampionBanners();
@@ -1352,6 +1354,7 @@ class AsgardWorld {
     }
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     terrainGeo.setAttribute('blendW', new THREE.BufferAttribute(blend, 3));
+    this._terrainGrid = { size: terrainSize, seg, cols, blend };   // near-grass samples ground colour / dirt / rock
     const uv = terrainGeo.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * terrainSize / 7, uv.getY(i) * terrainSize / 7);
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
@@ -1427,7 +1430,10 @@ class AsgardWorld {
       const y = verts[i * 3 + 1];
       const slope = 1 - n.getY(i);
       // alpine banding: meadow on gentle lower slopes, cool grey rock above, snow caps on the peaks
-      const rock = Math.min(1, Math.max(0, (slope - 0.22) / 0.16) + Math.max(0, (y - 26) / 14));
+      // the foot of the range stays meadow / forest floor even where steep (it used to turn to dark rock
+      // right at the island edge); bare rock takes over from ~10-22 m up
+      const footK = Math.min(1, Math.max(0, (y - 10) / 12));
+      const rock = Math.min(1, Math.max(0, (slope - 0.22) / 0.16) * footK + Math.max(0, (y - 26) / 14));
       const snow = Math.min(1, Math.max(0, (y - 44) / 12) * (1 - Math.max(0, (slope - 0.5) / 0.3)));
       col.setRGB(0.30, 0.42, 0.2).lerp(new THREE.Color(0.7, 0.74, 0.8), rock).convertSRGBToLinear();
       cols.push(col.r, col.g, col.b);
@@ -1808,10 +1814,47 @@ class AsgardWorld {
     const towerX = -26, towerZ = 0;
     const basePole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 52, 12), this.mats.gold);
     basePole.position.set(towerX, 26, towerZ);
-    const balloon = new THREE.Mesh(
-      new THREE.OctahedronGeometry(4.0, 1),
-      new THREE.MeshBasicMaterial({ color: 0xf43f5e })
-    );
+    // Redeploy balloon: a real lit hot-air envelope (crimson / gold gores, bronze ring, ropes, basket)
+    // instead of an unlit pink octahedron that read as a blob on every Valhalla skyline.
+    const balloon = new THREE.Group();
+    {
+      const prof = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16, y = -4.6 + t * 9.4;                        // teardrop: narrow throat, round crown
+        const r = t < 0.62 ? 1.0 + 3.1 * Math.sin((t / 0.62) * Math.PI / 2) : 4.1 * Math.cos(((t - 0.62) / 0.38) * Math.PI / 2) + 0.001;
+        prof.push(new THREE.Vector2(Math.max(0.001, r), y));
+      }
+      const env = new THREE.LatheGeometry(prof, 24);
+      const pa = env.attributes.position, cols = new Float32Array(pa.count * 3);
+      const cA = new THREE.Color(0xb3122e).convertSRGBToLinear(), cB = new THREE.Color(0xe8b23a).convertSRGBToLinear(), c = new THREE.Color();
+      for (let i = 0; i < pa.count; i++) {
+        const ang = Math.atan2(pa.getZ(i), pa.getX(i));
+        const gore = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 12) % 2;
+        const yN = (pa.getY(i) + 4.6) / 9.4;
+        c.copy(gore ? cA : cB);
+        if (yN > 0.9 || (yN > 0.42 && yN < 0.47)) c.copy(cB).multiplyScalar(0.8);   // crown cap + belt band
+        cols.set([c.r, c.g, c.b], i * 3);
+      }
+      env.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      env.computeVertexNormals();
+      const envMesh = new THREE.Mesh(env, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, emissive: 0x2a0808, side: THREE.DoubleSide }));
+      envMesh.position.y = 1.6;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.12, 6, 20), this.mats.gold);
+      ring.rotation.x = Math.PI / 2; ring.position.y = -3.0;
+      const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.8, 1.1, 10), new THREE.MeshStandardMaterial({ color: new THREE.Color(0x7a5532).convertSRGBToLinear(), roughness: 0.9 }));
+      basket.position.y = -5.4;
+      const ropeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x3b2f24).convertSRGBToLinear(), roughness: 0.9 });
+      const ropeGeo = new THREE.CylinderGeometry(0.04, 0.04, 2.2, 4);
+      balloon.add(envMesh, ring, basket);
+      for (let k = 0; k < 4; k++) {
+        const ra = k * Math.PI / 2 + Math.PI / 4;
+        const rope = new THREE.Mesh(ropeGeo, ropeMat);
+        rope.position.set(Math.cos(ra) * 0.9, -4.0, Math.sin(ra) * 0.9);
+        balloon.add(rope);
+      }
+      balloon.traverse(m => { if (m.isMesh) m.castShadow = true; });
+    }
+    balloon.userData.gwAnimated = true;   // bobs + spins: keep it out of the static merge passes
     balloon.position.set(towerX, 54, towerZ);
     this.scene.add(basePole, balloon);
     this.jumpTower = { x: towerX, z: towerZ, topY: 75, balloon };
@@ -2220,18 +2263,31 @@ class AsgardWorld {
     if (!POIS.length) return;
 
     // 1. Subtle POI Sky Landmark Pillars (6 meshes, additive depthWrite:false, visible from Dropship & horizon)
-    const beamGeo = new THREE.CylinderGeometry(0.45, 2.6, 135, 10, 1, true);
+    const beamGeo = new THREE.CylinderGeometry(0.45, 2.6, 135, 10, 4, true);
+    {   // fade to nothing toward the top (additive: black = invisible) so it reads as light, not a tube
+      const bp = beamGeo.attributes.position, bc = new Float32Array(bp.count * 3);
+      for (let i = 0; i < bp.count; i++) { const t = (bp.getY(i) + 67.5) / 135; const k = Math.pow(1 - t, 1.6); bc[i * 3] = bc[i * 3 + 1] = bc[i * 3 + 2] = k; }
+      beamGeo.setAttribute('color', new THREE.BufferAttribute(bc, 3));
+    }
     for (let i = 0; i < POIS.length; i++) {
       const poi = POIS[i];
       const col = new THREE.Color(poi.color || '#fbbf24');
       const beamMat = new THREE.MeshBasicMaterial({
         color: col,
         transparent: true,
-        opacity: poi.id === 'valhalla' ? 0.16 : 0.10,
+        vertexColors: true,
+        opacity: poi.id === 'valhalla' ? 0.11 : 0.08,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        side: THREE.DoubleSide
+        side: THREE.DoubleSide,
+        fog: false   // fog blended the additive beam toward the pale fog colour: blown-out white pillars
       });
+      // a landmark for the drop and the horizon, not a white wall when you stand next to it
+      beamMat.onBeforeCompile = (sh) => {
+        sh.vertexShader = 'varying float vGwBD;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vGwBD = -mvPosition.z;');
+        sh.fragmentShader = 'varying float vGwBD;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= smoothstep(25.0, 110.0, vGwBD);');
+      };
+      beamMat.customProgramCacheKey = () => 'gwPoiBeam';
       const beam = new THREE.Mesh(beamGeo, beamMat);
       beam.position.set(poi.x, 76, poi.z);
       beam.frustumCulled = true;
@@ -2821,6 +2877,143 @@ class AsgardWorld {
         this.scene.add(inst);
       });
     });
+  }
+
+  // =========================================================================
+  // NEAR GRASS: a dense field of short wind-swayed blade tufts that only exists around the camera.
+  // Points are generated lazily per 6 m cell (deterministic, skipping roads / floors / dirt / rock),
+  // and one InstancedMesh is refilled only after the camera moves ~3 m. Each tuft takes the ground's
+  // own vertex colour and an up-facing normal, so it lights like the terrain and blends into it;
+  // tufts shrink to nothing toward the radius edge (no pop-in line).
+  // =========================================================================
+  buildNearGrass() {
+    if (this.isClassicArena || !this._terrainGrid) return;
+    const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const max = coarse ? 1500 : 3400;
+    const radius = coarse ? 21 : 28;
+    // blade-card texture: white tapered blades (the instance colour supplies the hue), darker roots
+    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+    const x = c.getContext('2d');
+    let sd = 99; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 22; i++) {
+      const bx = 10 + rnd() * 108, h = 70 + rnd() * 55, lean = (rnd() - 0.5) * 34, w = 3 + rnd() * 3.5;
+      const gr = x.createLinearGradient(0, 128, 0, 128 - h);
+      const tip = 200 + Math.floor(rnd() * 55);
+      gr.addColorStop(0, 'rgb(120,120,120)'); gr.addColorStop(0.5, `rgb(${tip - 25},${tip - 25},${tip - 25})`); gr.addColorStop(1, `rgb(${tip},${tip},${tip})`);
+      x.fillStyle = gr;
+      x.beginPath(); x.moveTo(bx - w, 128); x.quadraticCurveTo(bx - w * 0.4 + lean * 0.4, 128 - h * 0.55, bx + lean, 128 - h);
+      x.quadraticCurveTo(bx + w * 0.4 + lean * 0.4, 128 - h * 0.55, bx + w, 128); x.closePath(); x.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    // two crossed cards, 0.75 m wide x 0.5 m tall, normals straight up (lit like the ground under them)
+    const card = (rot) => { const g = new THREE.PlaneGeometry(0.75, 0.5); g.translate(0, 0.25, 0); g.rotateY(rot); return g; };
+    const a = card(0), b = card(Math.PI / 2), geo = new THREE.BufferGeometry();
+    const merge = (name, n) => { const arr = new Float32Array((a.attributes[name].count + b.attributes[name].count) * n); arr.set(a.attributes[name].array); arr.set(b.attributes[name].array, a.attributes[name].array.length); geo.setAttribute(name, new THREE.BufferAttribute(arr, n)); };
+    merge('position', 3); merge('uv', 2); merge('normal', 3);
+    const ia = a.index.array, ib = b.index.array, off = a.attributes.position.count, idx = new Uint16Array(ia.length + ib.length);
+    idx.set(ia); for (let i = 0; i < ib.length; i++) idx[ia.length + i] = ib[i] + off; geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    const nr = geo.attributes.normal; for (let i = 0; i < nr.count; i++) nr.setXYZ(i, 0, 1, 0);
+    const U = this._grassU = { gwTime: { value: 0 }, gwCam: { value: new THREE.Vector3() }, gwR: { value: radius } };
+    const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'uniform float gwTime; uniform vec3 gwCam; uniform float gwR;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 gwIP = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        float gwFade = 1.0 - smoothstep(gwR * 0.62, gwR * 0.97, distance(gwIP.xz, gwCam.xz));
+        float gwH = position.y / 0.5;
+        transformed *= gwFade;
+        float gwPh = gwIP.x * 0.21 + gwIP.z * 0.17;
+        float gwW = (sin(gwTime * 1.9 + gwPh) * 0.6 + sin(gwTime * 4.3 + gwPh * 2.7) * 0.25) * gwH * gwH * 0.09;
+        transformed.x += gwW; transformed.z += gwW * 0.6;`);
+      // both card faces take the FRONT (up-normal) lighting: Lambert's back-face term used the flipped,
+      // down-facing normal and every tuft seen from behind rendered black
+      sh.fragmentShader = sh.fragmentShader.replace('( gl_FrontFacing ) ? vLightFront : vLightBack', 'vLightFront').replace('( gl_FrontFacing ) ? vIndirectFront : vIndirectBack', 'vIndirectFront');
+    };
+    mat.customProgramCacheKey = () => 'gwNearGrass';
+    const inst = new THREE.InstancedMesh(geo, mat, max);
+    inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    inst.setColorAt(0, new THREE.Color(1, 1, 1));
+    inst.count = 0;
+    inst.frustumCulled = false;
+    inst.castShadow = false; inst.receiveShadow = true;
+    inst.userData.gwNearGrass = true;
+    this.scene.add(inst);
+    this.nearGrass = { inst, max, radius, cells: new Map(), cx: 1e9, cz: 1e9, dens: max / (Math.PI * radius * radius) };
+  }
+
+  _nearGrassCell(ix, iz, canBuild) {
+    const NG = this.nearGrass, key = ix * 10007 + iz;
+    let pts = NG.cells.get(key);
+    if (pts) return pts;
+    if (!canBuild) return null;
+    const CS = 6, TG = this._terrainGrid, step = TG.size / TG.seg, row = TG.seg + 1;
+    let sd = ((ix * 73856093) ^ (iz * 19349663)) >>> 0 || 1;
+    const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    const n = Math.round(NG.dens * CS * CS * 1.05), out = [];
+    const R = this.islandRadius - 8;
+    for (let i = 0; i < n; i++) {
+      const x = (ix + rnd()) * CS, z = (iz + rnd()) * CS;
+      const r1 = rnd(), r2 = rnd(), r3 = rnd();
+      if (Math.hypot(x, z) > R || Math.hypot(x + 115, z - 35) < 44) continue;
+      const gi = Math.round((x + TG.size / 2) / step), gj = Math.round((z + TG.size / 2) / step);
+      if (gi < 0 || gj < 0 || gi > TG.seg || gj > TG.seg) continue;
+      const vi = gj * row + gi;
+      if (TG.blend[vi * 3] > 0.3 || TG.blend[vi * 3 + 1] > 0.38) continue;   // rock / dirt / path
+      if (this.isBlockedForNature(x, z, 0.6)) continue;
+      out.push(x, this.terrainHeightAt(x, z), z, r1 * Math.PI * 2, 0.7 + r2 * 0.6,
+        TG.cols[vi * 3], TG.cols[vi * 3 + 1], TG.cols[vi * 3 + 2], r3);
+    }
+    pts = new Float32Array(out);
+    NG.cells.set(key, pts);
+    return pts;
+  }
+
+  updateNearGrass(camPos, time) {
+    const NG = this.nearGrass;
+    if (!NG || !camPos) return;
+    this._grassU.gwTime.value = time;
+    this._grassU.gwCam.value.copy(camPos);
+    const ground = this.terrainHeightAt(camPos.x, camPos.z);
+    NG.inst.visible = camPos.y - ground < 45;                  // skydive / dropship: nothing to see
+    if (!NG.inst.visible) return;
+    if (!NG.pending && Math.hypot(camPos.x - NG.cx, camPos.z - NG.cz) < 3) return;
+    NG.cx = camPos.x; NG.cz = camPos.z;
+    // at most 2 new cells per frame (~2-4 ms on a phone): landing in a fresh area fills in over a few frames
+    // instead of one 20-50 ms hitch; the faded rim hides the fill-in
+    let budget = 2;
+    NG.pending = false;
+    const CS = 6, R = NG.radius, r2 = R * R;
+    const x0 = Math.floor((camPos.x - R) / CS), x1 = Math.floor((camPos.x + R) / CS);
+    const z0 = Math.floor((camPos.z - R) / CS), z1 = Math.floor((camPos.z + R) / CS);
+    const m = _gwGrassM, q = _gwGrassQ, sc = _gwGrassS, ps = _gwGrassP, col = _gwGrassC, up = _gwGrassUp;
+    let k = 0;
+    for (let iz = z0; iz <= z1 && k < NG.max; iz++) {
+      for (let ix = x0; ix <= x1 && k < NG.max; ix++) {
+        const fresh = !NG.cells.has(ix * 10007 + iz);
+        const pts = this._nearGrassCell(ix, iz, budget > 0);
+        if (!pts) { NG.pending = true; continue; }
+        if (fresh) budget--;
+        for (let i = 0; i < pts.length && k < NG.max; i += 9) {
+          const dx = pts[i] - camPos.x, dz = pts[i + 2] - camPos.z;
+          if (dx * dx + dz * dz > r2) continue;
+          ps.set(pts[i], pts[i + 1] - 0.03, pts[i + 2]);
+          q.setFromAxisAngle(up, pts[i + 3]);
+          const s = pts[i + 4]; sc.set(s, s * (0.85 + pts[i + 8] * 0.4), s);
+          m.compose(ps, q, sc);
+          NG.inst.setMatrixAt(k, m);
+          // ground tint x texture average, a touch brighter at the tips' side so the field reads
+          const v = 0.92 + pts[i + 8] * 0.3;
+          col.setRGB(pts[i + 5] * v, pts[i + 6] * v, pts[i + 7] * v);
+          NG.inst.setColorAt(k, col);
+          k++;
+        }
+      }
+    }
+    NG.inst.count = k;
+    NG.inst.instanceMatrix.needsUpdate = true;
+    if (NG.inst.instanceColor) NG.inst.instanceColor.needsUpdate = true;
   }
 
   buildEuphoriaInstancedNature() {

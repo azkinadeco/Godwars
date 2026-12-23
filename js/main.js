@@ -4125,6 +4125,7 @@ class GodWarsGame {
     } else if (this.isFiringRange) {
       this.world.updateRingVisual(0, 0, this.world.islandRadius, this.matchTime, dt);
     }
+    if (this.world && this.world.updateNearGrass && this.camera) this.world.updateNearGrass(this.camera.getWorldPosition(this._ngCam || (this._ngCam = new THREE.Vector3())), this.matchTime);
     // P0-3: Follow Player with Texel-Snapped Tight Directional Sun Shadow Camera (Crisp, Zero Shadow Shimmer!)
     if (this.world && this.world.sunLight && this.player) {
       const pp = this.player.position;
@@ -5864,9 +5865,12 @@ class GodWarsGame {
     if (!feed) return;
     const item = document.createElement('div');
     item.className = 'kill-feed-item';
-    item.innerHTML = `<span class="kf-killer">${killer}</span> <span class="kf-weapon">[${weaponName}]</span> <span class="kf-victim">${victim}</span>`;
+    const nm = (n) => { const t = String(n == null ? '' : n).replace(/^ALLY_/, '').replace(/[<>&]/g, ''); return t.length > 12 ? t.slice(0, 11) + '…' : t; };
+    const wp = String(weaponName == null ? '' : weaponName).replace(/[<>&]/g, '');
+    item.innerHTML = `<span class="kf-killer">${nm(killer)}</span><span class="kf-weapon">${wp}</span><span class="kf-victim">${nm(victim)}</span>`;
     feed.prepend(item);
-    while (feed.children.length > 5) {
+    const maxItems = document.body.classList.contains('mobile-mode') ? 3 : 5;
+    while (feed.children.length > maxItems) {
       feed.removeChild(feed.lastChild);
     }
     setTimeout(() => item.remove(), 6000);

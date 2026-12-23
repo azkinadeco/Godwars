@@ -3479,3 +3479,18 @@ body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-melee,
 body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-tactical,
 body.mobile-mode.gw-airborne #mobile-touch-controls #btn-touch-ult,
 body.mobile-mode.gw-airborne #hud-screen .hud-bottom-right { opacity: 0 !important; pointer-events: none !important; }
+
+/* ===== KILL FEED v2 =====
+   One line per kill (names clipped, weapon as a small tag): on phones the wrapped 3-line entries
+   used to stack down over the ult / tactical buttons. */
+.kill-feed-item { display: flex; align-items: center; gap: 5px; white-space: nowrap; max-width: 100%; overflow: hidden; }
+.kill-feed-item .kf-killer, .kill-feed-item .kf-victim { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kill-feed-item .kf-weapon { margin: 0; flex: none; font-size: .78em; font-weight: 800; letter-spacing: .3px; color: rgba(253, 224, 71, .9); padding: 0 4px; border-radius: 2px; background: rgba(253, 224, 71, .12); text-transform: uppercase; }
+body.mobile-mode #kill-feed { max-width: 220px; font-size: 8.5px; gap: 2px; }
+body.mobile-mode .kill-feed-item { padding: 1px 6px; line-height: 1.35; }
+body.mobile-mode .kill-feed-item:nth-child(n+4) { display: none; }
+
+/* Phone-path vignette (the PostFX composite has its own): framing for free, drawn by the compositor. */
+#gw-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse 78% 82% at 50% 48%, transparent 58%, rgba(8, 10, 22, .26) 100%); }
+body.gw-post-on #gw-vignette { display: none; }

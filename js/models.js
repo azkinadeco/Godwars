@@ -297,26 +297,31 @@ window.ModelFactory = {
     const hData = (window.GODWARS_DATA.HEROES || {})[heroId] || { hexColor: 0x38bdf8, hexAccent: 0xfde047 };
     if (!this._fpTex) this.createWeaponModel('m4a1', heroId, true);   // builds the shared fp textures/geometry once
     const FT = this._fpTex || {}, FG = this._fpGeo;
-    const leather = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x6a5644).convertSRGBToLinear(), roughness: 0.62, metalness: 0, normalMap: FT.leatherN || null });
+    const leather = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x5a4232).convertSRGBToLinear(), roughness: 0.6, metalness: 0, normalMap: FT.leatherN || null });
     if (leather.normalMap) leather.normalScale.set(0.22, 0.22);
     const dark = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2a2420).convertSRGBToLinear(), roughness: 0.7, metalness: 0, normalMap: FT.leatherN || null });
     const sleeve = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2b2d31).lerp(new THREE.Color(hData.hexColor), 0.1).convertSRGBToLinear(), roughness: 0.9, metalness: 0.05, map: FT.fabricC || null, normalMap: FT.fabricN || null });
-    const plate = new THREE.MeshStandardMaterial({ color: new THREE.Color(hData.hexColor).convertSRGBToLinear().multiplyScalar(0.85), metalness: 0.6, roughness: 0.38 });
+    if (sleeve.normalMap) sleeve.normalScale.set(0.55, 0.55);
+    // hero-colour bracer / knuckle guard: dark tempered metal with a hint of the hero colour (a bright
+    // metallic plate mirrored the sky and lit up as a cyan plank along the whole forearm)
+    const plate = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x26282d).lerp(new THREE.Color(hData.hexColor), 0.22).convertSRGBToLinear(), metalness: 0.3, roughness: 0.55, envMapIntensity: 0.35 });
+    const knuck = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x3a2b21).convertSRGBToLinear(), roughness: 0.66, metalness: 0, normalMap: FT.leatherN || null });
+    if (knuck.normalMap) knuck.normalScale.set(0.22, 0.22);
     const glow = new THREE.MeshBasicMaterial({ color: hData.hexAccent });
     const sph = this._fistSph || (this._fistSph = new THREE.SphereGeometry(1, 14, 10));
     const cyl = this._fistCyl || (this._fistCyl = new THREE.CylinderGeometry(1, 1, 1, 10));
     const g = new THREE.Group();
     const hand = new THREE.Group();            // children[0]: hand anchor (anim reads its position)
     g.add(hand);
-    hand.scale.setScalar(1.45);               // read as a fist at phone resolution next to the bulky sleeve
+    hand.scale.setScalar(1.32);               // read as a fist at phone resolution next to the sleeve
     const add = (geo, mat, p, sc, rot) => { const m = new THREE.Mesh(geo, mat); m.position.set(p[0], p[1], p[2]); m.scale.set(sc[0], sc[1], sc[2]); if (rot) m.rotation.set(rot[0], rot[1], rot[2]); hand.add(m); return m; };
     const inner = -side;                      // toward the screen centre
     add(sph, leather, [0, 0.004, 0.006], [0.044, 0.036, 0.05]);                       // back of hand / palm mass
     for (let i = 0; i < 4; i++) {
       const x = (i - 1.5) * 0.0205 * -inner;                                            // index finger on the inner side
-      add(sph, leather, [x, 0.016, -0.04], [0.012, 0.0125, 0.013]);                    // knuckles
-      add(cyl, leather, [x, -0.006, -0.046], [0.0105, 0.03, 0.0105], [0, 0, 0]);       // proximal phalanx (front face, vertical)
-      add(sph, leather, [x, -0.022, -0.04], [0.0108, 0.0105, 0.0115]);                 // curled middle phalanx
+      add(sph, knuck, [x, 0.016, -0.04], [0.0112, 0.0122, 0.013]);                     // knuckles (darker: fingers separate)
+      add(cyl, leather, [x, -0.006, -0.046], [0.0093, 0.03, 0.0098], [0, 0, 0]);       // proximal phalanx (front face, vertical)
+      add(sph, leather, [x, -0.022, -0.04], [0.0097, 0.0105, 0.0112]);                 // curled middle phalanx
     }
     add(cyl, leather, [inner * 0.006, -0.028, -0.03], [0.012, 0.05, 0.012], [0, 0, Math.PI / 2]);  // thumb across
     add(sph, leather, [inner * 0.034, -0.024, -0.026], [0.014, 0.013, 0.016]);                     // thumb base
@@ -1249,7 +1254,7 @@ window.ModelFactory = {
           x.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < n; i += 32) x.fillRect(0, i, n, 1); // seams
         }, true);
         this._fpTex = { fabricN: toNormal(weave, S, 2.2), fabricC: fabricCol, leatherN: toNormal(grain, S, 1.6) };
-        this._fpTex.fabricN.repeat.set(3, 6); this._fpTex.fabricC.repeat.set(1, 2); this._fpTex.leatherN.repeat.set(2, 2);
+        this._fpTex.fabricN.repeat.set(8, 15); this._fpTex.fabricC.repeat.set(2, 4);   // ~3 mm threads: at 3x6 the weave read as rope this._fpTex.leatherN.repeat.set(2, 2);
       }
 
       // Shared smooth primitives for the hands (built once per session).
@@ -1267,7 +1272,7 @@ window.ModelFactory = {
       }
       const FG = this._fpGeo;
       const FT = this._fpTex;
-      sleeveMat.map = FT.fabricC; sleeveMat.normalMap = FT.fabricN; sleeveMat.normalScale.set(0.9, 0.9);
+      sleeveMat.map = FT.fabricC; sleeveMat.normalMap = FT.fabricN; sleeveMat.normalScale.set(0.55, 0.55);
       leatherMat.normalMap = FT.leatherN; leatherMat.normalScale.set(0.6, 0.6); leatherMat.roughness = 0.62;
       plateMat.normalMap = FT.leatherN; plateMat.normalScale.set(0.15, 0.15);
       const glowMat = new THREE.MeshBasicMaterial({ color: hData.hexAccent });

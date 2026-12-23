@@ -5,6 +5,29 @@
 // phones keep the direct ACES render path for frame-rate.
 // =========================================================================
 (function () {
+  // Phone path colour grade: with PostFX off the renderer tone-maps per material, so the grade
+  // lives in the tone-mapping chunk (only compiled in when TONE_MAPPING is defined, i.e. exactly
+  // when the PostFX composite is NOT doing it). Same look as the composite: cool shadows / warm
+  // highlights, gentle contrast + saturation. A few ALU per pixel, no extra pass.
+  if (window.THREE && THREE.ShaderChunk && !THREE.ShaderChunk.__gwGrade) {
+    THREE.ShaderChunk.tonemapping_fragment = `
+#if defined( TONE_MAPPING )
+  gl_FragColor.rgb = toneMapping( gl_FragColor.rgb );
+  {
+    vec3 gwC = clamp( gl_FragColor.rgb, 0.0, 1.0 );
+    float gwL = dot( gwC, vec3( 0.2126, 0.7152, 0.0722 ) );
+    gwC *= mix( vec3( 0.965, 1.0, 1.055 ), vec3( 1.015, 1.0, 0.985 ), smoothstep( 0.04, 0.7, gwL ) );
+    vec3 gwD = sqrt( gwC );                                  // ~display space for the contrast curve
+    gwD = clamp( ( gwD - 0.5 ) * 1.07 + 0.5, 0.0, 1.0 );
+    gwC = gwD * gwD;
+    float gwL2 = dot( gwC, vec3( 0.2126, 0.7152, 0.0722 ) );
+    gl_FragColor.rgb = max( mix( vec3( gwL2 ), gwC, 1.1 ), 0.0 );
+  }
+#endif
+`;
+    THREE.ShaderChunk.__gwGrade = true;
+  }
+
   const VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
   const BRIGHT = `
@@ -137,6 +160,7 @@
       if (on === this.enabled) return;
       this.enabled = on;
       window.GW_LINEAR_OUT.value = on ? 1 : 0;
+      if (document.body) document.body.classList.toggle('gw-post-on', on);
       // HDR target holds linear scene radiance; tone mapping moves into the composite.
       this.renderer.toneMapping = on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     }
