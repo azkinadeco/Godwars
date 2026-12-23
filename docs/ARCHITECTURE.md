@@ -76,6 +76,15 @@ loop: `renderer.info.memory.geometries` must stay flat.
   `python3 tools/gen_building_textures.py` (marble, stone_tiles, metal_panel, concrete, roof: albedo + normal),
   tileable numpy paintings written as 1024 + 512 JPEGs. Albedo means are matched to the previous files so
   material tints stay valid; `--preview out.jpg` renders a contact sheet instead of writing.
+- First-person arms: `tools/blender_generate_fp_arm.py` -> `viewmodel_arm.glb` (skinned right forearm + hand,
+  17 bones: forearm, hand, 3 per finger / thumb; rest pose palm down, fingers -Z, wrist at origin). Runtime:
+  `ModelFactory.buildRiggedArm(hero)` (per-joint curl / spread axes from the rest pose, gear on bones),
+  `poseRiggedArm(R, pose)`, `createFPMeleeWeapon(hero)`; `ViewAnim._updateMeleeHands` drives holstered /
+  unarmed and quick-melee (left arm = same rig under a scale.x = -1 mirror). Poses live in `ViewAnim.MELEE`
+  as `[x, y, z, pitch, yaw, roll, wristFlex, wristDev]`. The old fist arms are the loading fallback.
+- Map dressing: `AsgardWorld._ensureTrails()` / `_trailDist()` (ring dirt trails, blended into the terrain and
+  drawn as a ribbon by `buildTrailsAndLake()`), `_lakeE()` (lake depression inside `terrainHeightAt`, water
+  plane at y = -0.3). `isBlockedForNature` keeps trees / rocks / grass off both.
 - Asset warm-up: `ModelFactory.warmCoreAssets()` (called once at boot) loads the 9 weapons, then the dropship,
   building shells, forests and boulders one at a time while the lobby is idle (paused during a match), so the
   player never holds the procedural placeholder gun. Add new always-visible GLBs to its list.

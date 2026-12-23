@@ -1221,7 +1221,8 @@
       // ---------------- melee: Point Blank (PB)-style 3-hit snappy combo (Slash L -> Cross Slash R -> Heavy Stab!)
       if (ud.meleeMesh) {
         // holstered/unarmed melee is drawn by the fists rig (_updateFists); the heirloom is for armed melee
-        const showHeirloom = !!(p.meleeTimer > 0 && !p.holstered);
+        // only while the rigged arms are not loaded (they swing the hero weapon instead, see _updateFists)
+        const showHeirloom = !!(p.meleeTimer > 0 && !p.holstered && !(this.st.mh && this.st.mh.a > 0.05));
         ud.meleeMesh.visible = showHeirloom;
         if (p.meleeTimer > 0) {
           const totalDur = p._meleeDur || 0.36;
@@ -1379,10 +1380,17 @@
 
     _updateFists(game, p, healing, inp, dt, t) {
       const st = this.st, vm = game.activeViewmodel;
-      let want = !!(p.holstered && p.alive !== false && !p.knocked && !p.skydiving && !healing &&
+      const armedMelee = !p.holstered && p.meleeTimer > 0;
+      let want = !!((p.holstered || armedMelee) && p.alive !== false && !p.knocked && !p.skydiving && !healing &&
         game.viewmodelHolder && game.viewmodelHolder.visible);
       // rigged arms + hero melee weapon when available; the fists below are the loading fallback
-      if (this._updateMeleeHands(game, p, want, inp, dt, t)) want = false;
+      const rigged = this._updateMeleeHands(game, p, want, inp, dt, t);
+      // quick melee with a gun out: the gun ducks away while the hero weapon swings (Apex-style).
+      // Remember which viewmodel was hidden so a weapon swap mid-swing can never leave one invisible.
+      const hide = !!(rigged && vm && armedMelee && st.mh && st.mh.a > 0.35);
+      if (st._hiddenVm && (st._hiddenVm !== vm || !hide)) { st._hiddenVm.visible = true; st._hiddenVm = null; }
+      if (hide) { vm.visible = false; st._hiddenVm = vm; }
+      if (rigged || !p.holstered) want = false;    // the fist fallback is for holstered only
       st.fistAlpha = damp(st.fistAlpha || 0, want ? 1 : 0, want ? 9 : 16, dt);
       if (!st.fists) {
         if (!want) return;
