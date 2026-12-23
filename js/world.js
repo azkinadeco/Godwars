@@ -1272,7 +1272,10 @@ class AsgardWorld {
       sh.fragmentShader = 'uniform sampler2D rockMap;\nuniform sampler2D dirtMap;\nuniform vec4 uGwRing;\nvarying vec3 vBlendW;\nvarying vec2 vGwWP;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
         vec4 gC = mapTexelToLinear(texture2D(map, vUv));
         vec4 gF = mapTexelToLinear(texture2D(map, vUv * 0.173));
-        gC.rgb *= 0.75 + 0.5 * gF.g;                                  // break up tiling with a low-frequency pass
+        gC.rgb *= 0.6 + 0.5 * gF.g;                                   // break up tiling with a low-frequency pass
+        // macro patches (~190 m): sun-dried yellow vs lush blue-green, so the meadow never reads as one flat colour
+        float gwPk = smoothstep(0.32, 0.68, texture2D(rockMap, vUv * 0.037).r);
+        gC.rgb *= mix(vec3(1.07, 1.03, 0.80), vec3(0.84, 0.95, 0.92), gwPk);
         vec4 rC = mapTexelToLinear(texture2D(rockMap, vUv * 0.55));
         vec4 dC = mapTexelToLinear(texture2D(dirtMap, vUv * 0.8));
         vec4 texelColor = mix(gC, dC, clamp(vBlendW.y, 0.0, 1.0));
@@ -2900,11 +2903,20 @@ class AsgardWorld {
     // mountain-foot pine belt (outside the playable radius: visual only, no shadow pass cost!)
     const outerPines = [];
     const belt = coarse ? 70 : 220;
+    const _beltRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 800);
+    if (this.mountainRing) this.mountainRing.updateMatrixWorld(true);
     for (let i = 0; i < belt; i++) {
       const a = rand() * Math.PI * 2;
       const r = this.islandRadius + 1 + rand() * 34;
       const tx = Math.cos(a) * r, tz = Math.sin(a) * r;
-      const ty = this._mountainHeightAt ? this._mountainHeightAt(tx, tz, r) : 0;
+      // sample the actual (coarse, jittered) mountain mesh, not the analytic ridge function: on the
+      // steep ridged slopes the two differ by metres and the belt pines hovered in the sky
+      let ty = this._mountainHeightAt ? this._mountainHeightAt(tx, tz, r) : 0;
+      if (this.mountainRing) {
+        _beltRay.ray.origin.set(tx, 400, tz);
+        const hit = _beltRay.intersectObject(this.mountainRing, false)[0];
+        if (hit) ty = hit.point.y; else continue;
+      }
       const ts = 0.9 + rand() * 0.9;
       dummy.position.set(tx, ty - 0.3, tz);
       dummy.rotation.set(0, rand() * Math.PI * 2, 0);
