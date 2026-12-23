@@ -511,7 +511,8 @@ window.ModelFactory = {
     if (m) return m;
     m = mat.clone();
     m.userData.gwFpLit = true;
-    m.envMapIntensity = Math.max(m.envMapIntensity || 1, 1.25);
+    // rough fabric / leather barely reflects: at 1.25x the sky env rimmed every sleeve in glowing cyan
+    m.envMapIntensity = (m.roughness || 0) > 0.8 ? 0.4 : Math.max(m.envMapIntensity || 1, 1.25);
     m.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         {
@@ -1232,7 +1233,8 @@ window.ModelFactory = {
       const grip = GRIPS[weaponId] || GRIPS.m4a1;
       // NOTE: r128 treats hex colours as linear; author these in sRGB and convert, or dark cloth renders pastel.
       const sleeveMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2b2d31).lerp(new THREE.Color(hData.hexColor), 0.1).convertSRGBToLinear(), metalness: 0.05, roughness: 0.9 });
-      const plateMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hData.hexColor).convertSRGBToLinear().multiplyScalar(0.85), metalness: 0.6, roughness: 0.38, side: THREE.DoubleSide });
+      // dark tempered metal with a hint of hero colour (a bright metallic hero-colour shell mirrored the sky: cyan plank on the forearm)
+      const plateMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x26282d).lerp(new THREE.Color(hData.hexColor), 0.22).convertSRGBToLinear(), metalness: 0.3, roughness: 0.55, envMapIntensity: 0.35, side: THREE.DoubleSide });
       // tan tactical leather: reads against the dark gunmetal (black gloves vanished into the gun)
       const leatherMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x6a5644).convertSRGBToLinear(), metalness: 0.0, roughness: 0.72 });
 
@@ -1303,13 +1305,13 @@ window.ModelFactory = {
       plateMat.normalMap = FT.leatherN; plateMat.normalScale.set(0.15, 0.15);
       const glowMat = new THREE.MeshBasicMaterial({ color: hData.hexAccent });
 
-      const buildHand = (side, anchor, forearmDir) => {
+      const buildHand = (side, anchor, forearmDir, support = false) => {
         const g = new THREE.Group();
         const hand = new THREE.Group();
         hand.position.set(anchor[0] + side * 0.04, anchor[1], anchor[2]);
-        // palm: rounded ellipsoid wrapping the side of the grip
+        // palm: rounded ellipsoid wrapping the side of the grip (a 2 cm sliver vanished behind the handguard)
         const palm = new THREE.Mesh(FG.palm, leatherMat);
-        palm.scale.set(0.02, 0.046, 0.04);
+        palm.scale.set(0.027, 0.048, 0.042);
         hand.add(palm);
         // knuckle plate in hero accent colour
         const plate = new THREE.Mesh(FG.palm, plateMat);
@@ -1338,6 +1340,13 @@ window.ModelFactory = {
         const t2 = new THREE.Mesh(FG.knuckle, leatherMat); t2.position.y = 0.036;
         thumb.add(t1, t2);
         hand.add(thumb);
+        if (support) {
+          // support hand on the handguard: a touch bigger and out on the near/lower side so the back of
+          // the glove and the thumb read from the camera instead of hiding behind the rail
+          hand.scale.setScalar(1.25);
+          hand.position.x += side * 0.01;
+          hand.position.y -= 0.008;
+        }
         g.add(hand);
 
         // forearm: smooth tapered sleeve (lathe), armoured bracer shell + glowing rune strip
@@ -1372,7 +1381,7 @@ window.ModelFactory = {
       const rightArmGroup = buildHand(1, grip.r, [0.35, -0.55, 0.75]);
       group.add(rightArmGroup);
       // akimbo left arm mirrors the right one (pistol grip from below), not the support-hand reach
-      const leftArmGroup = buildHand(-1, grip.l, grip.akimbo ? [-0.35, -0.55, 0.75] : [-0.72, -0.52, 0.46]);
+      const leftArmGroup = buildHand(-1, grip.l, grip.akimbo ? [-0.35, -0.55, 0.75] : [-0.72, -0.52, 0.46], !grip.akimbo);
       group.add(leftArmGroup);
       // ~31 tiny meshes per arm (finger segments, straps) -> one mesh per material (~5 draw calls/arm).
       // children[0] (the hand anchor) stays: js/anim.js reads its position for reload/heal poses.
