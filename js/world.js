@@ -23,6 +23,7 @@ const _gwFbm = (x, z, oct = 4) => { let v = 0, amp = 0.5, f = 1; for (let i = 0;
 const _gwRidge = (x, z, oct = 5) => { let v = 0, amp = 0.5, f = 1; for (let i = 0; i < oct; i++) { v += (1 - Math.abs(_gwNoise(x * f, z * f) * 2 - 1)) * amp; f *= 2.1; amp *= 0.5; } return v / (1 - Math.pow(0.5, oct)); };
 
 const _rockDummy = new THREE.Object3D();
+const _hazeTint = new THREE.Color(0.85, 0.93, 1.0);
 
 /**
  * Ambient particle fix (the "white/yellow flicker" while playing and skydiving): PointsMaterial with
@@ -1166,7 +1167,7 @@ class AsgardWorld {
 
     // Euphoria Adventure High-Contrast Anime/Fantasy Lighting + Tight Follow-Player Sun Shadow Map (P0-3)!
     // cooler, dimmer fill + warmer, stronger key = Apex-style sunlit contrast (shadows read blue, lit faces warm)
-    const hemiLight = new THREE.HemisphereLight(0x9fc2f0, 0x4a3d30, 0.42);
+    const hemiLight = new THREE.HemisphereLight(0x9fc2f0, 0x5a4c3c, 0.6);
     hemiLight.position.set(0, 180, 0);
     this.scene.add(hemiLight);
 
@@ -2303,6 +2304,10 @@ class AsgardWorld {
           float farK = 1.0 - 0.3 * smoothstep(260.0, 620.0, dist);
           float lowK = 1.0 - smoothstep(10.0, 80.0, y);
           float a = (0.15 + 0.32 * fres * fres * lowK + 0.14 * rise + 0.12 * st + 0.07 * band + 0.3 * foot) * hFade * nearK * farK;
+          // Before the first ring closes the curtain sits on the island edge, right in front of the
+          // mountains: there it only marks the boundary (foot glow), the crimson haze fades in as the ring shrinks.
+          float preK = smoothstep(uRing.w - 22.0, uRing.w + 1.0, uRing.z);
+          a *= mix(1.0, 0.1 + 0.75 * foot, preK);
           vec3 deep = vec3(0.55, 0.02, 0.05), hot = vec3(0.95, 0.13, 0.09);
           vec3 col = mix(deep, hot, clamp(rise * 0.55 + st * 0.4 + band * 0.4 + foot * 0.45, 0.0, 1.0));
           if (uLinear > 0.5) {                               // HDR target blends in linear: gamma-decode, tame alpha, let bands bloom
@@ -2774,7 +2779,7 @@ class AsgardWorld {
   }
 
   /** Instance every mesh of a Blender GLB at the given world matrices (one draw call per material). */
-  _instanceGLB(name, matrices, shadows = true) {
+  _instanceGLB(name, matrices, shadows = true, haze = 0) {
     if (!matrices.length || !window.ModelFactory || !window.ModelFactory.attachBlenderGLB) return;
     const holder = new THREE.Group();
     window.ModelFactory.attachBlenderGLB(name, holder, (glb) => {
@@ -2784,7 +2789,18 @@ class AsgardWorld {
       const tint = new THREE.Color();
       glb.traverse(m => {
         if (!m.isMesh) return;
-        const inst = new THREE.InstancedMesh(m.geometry, m.material, matrices.length);
+        let mat = m.material;
+        if (haze > 0 && mat && mat.isMeshStandardMaterial) {
+          // distant forest: lift the shadow side toward the fog colour (aerial perspective) so the
+          // mountain-foot pines stop reading as black cut-outs against the pale slopes
+          const src = mat;
+          mat = src.clone();
+          mat.onBeforeCompile = src.onBeforeCompile;
+          if (src.customProgramCacheKey) mat.customProgramCacheKey = src.customProgramCacheKey;
+          mat.emissive = new THREE.Color(0xa9bccf).convertSRGBToLinear().multiplyScalar(haze);
+          mat.envMapIntensity = (src.envMapIntensity || 1) * 0.6;
+        }
+        const inst = new THREE.InstancedMesh(m.geometry, mat, matrices.length);
         matrices.forEach((mx, i) => { tmp.multiplyMatrices(mx, m.matrixWorld); inst.setMatrixAt(i, tmp); });
         inst.instanceMatrix.needsUpdate = true;
         if (m.userData.gwFoliage) {
@@ -2792,6 +2808,7 @@ class AsgardWorld {
           matrices.forEach((mx, i) => {
             const h = Math.sin(i * 12.9898 + matrices.length * 78.233) * 43758.5453, f = h - Math.floor(h);
             tint.setRGB(0.86 + f * 0.22, 0.9 + ((f * 7.31) % 1) * 0.16, 0.8 + ((f * 3.17) % 1) * 0.14);
+            if (haze > 0) tint.lerp(_hazeTint, 0.35);
             inst.setColorAt(i, tint);
           });
           if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
@@ -2926,7 +2943,7 @@ class AsgardWorld {
     }
     this._instanceGLB('prop_tree_lite', broad, !coarse);
     this._instanceGLB('prop_pine_tree', pines, !coarse);
-    this._instanceGLB('prop_pine_tree', outerPines, false);
+    this._instanceGLB('prop_pine_tree', outerPines, false, 0.22);
   }
 
   // =========================================================================
