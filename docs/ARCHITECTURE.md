@@ -63,6 +63,10 @@ loop: `renderer.info.memory.geometries` must stay flat.
   `hero_*.glb` (vertex-colour sources) into one textured body material (col + ORM JPEGs) + the emissive glow.
   It needs the UN-baked source GLB (the vertex colours are dropped on export; it refuses baked input), so
   re-run from `git show <commit-before-bake>:assets/models/hero_X.glb` when the hero meshes change.
+- Prop textures: `tools/blender_bake_prop_textures.py [names…]` (default: every `kit_*` / `int_*`) joins each
+  prop's non-glow meshes and bakes role-based surfaces (chipped paint, brushed metal, concrete, wood, cloth)
+  into one col + ORM material; glow meshes stay as-is. Re-run `blender_generate_props.py` /
+  `blender_generate_interiors.py` first (it skips GLBs that already have textures).
 - After exporting a GLB: bump the version string in `ModelFactory._loadSingleGLB` (`GW_ASSET_VER`
   fallback) and `CACHE_NAME` in `sw.js`, and add the file to `HD_ASSET_MANIFEST`.
 - Lobby thumbnails: `tools/blender_render_ui_thumbs.py -- weapons [ids…]`.
