@@ -101,6 +101,7 @@ class AsgardWorld {
     this.buildHelheimCrypts();
     this.buildValkyrieSkyDocks();
     this.buildMidMapOutpostsAndFoliage();
+    this.buildTrailsAndLake();
     this.buildEuphoriaInstancedNature();
     this.buildNearGrass();
     this.buildJumpPads();
@@ -1251,6 +1252,65 @@ class AsgardWorld {
     // (Removed: flat-shaded floating isles + box waterfalls — the mountain ring now owns the horizon.)
   }
 
+  // Lake: normalised elliptic distance with a wobbly shoreline (1 = shore).
+  _lakeE(x, z) {
+    const L = this._lake || (this._lake = { x: 0, z: -100, rx: 19, rz: 13 });
+    const dx = (x - L.x) / L.rx, dz = (z - L.z) / L.rz;
+    const e = Math.sqrt(dx * dx + dz * dz);
+    if (e > 2.2) return e;
+    return e * (1 + (_gwNoise(x * 0.07 + 3, z * 0.07 - 5) - 0.5) * 0.3);
+  }
+
+  // Dirt trails linking the outer POIs in a ring (bowed outward, wobbling), so the island is not just
+  // five straight spokes. Samples every ~2.5 m + a 12 m hash grid for distance queries.
+  _ensureTrails() {
+    if (this._trails) return this._trails;
+    const P = window.GODWARS_DATA.POIS, by = {};
+    P.forEach(p => { by[p.id] = p; });
+    const ring = [['bifrost', 'yggdrasil', 0.2], ['yggdrasil', 'skydocks', 0.16], ['skydocks', 'helheim', 0.45], ['helheim', 'forge', 0.2], ['forge', 'bifrost', 0.2]];
+    const lines = [], grid = new Map(), CS = 12;
+    const put = (x, z, li, i) => { const k = Math.floor(x / CS) * 1000 + Math.floor(z / CS); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(li, i); };
+    for (const [ia, ib, bow] of ring) {
+      const A = by[ia], B = by[ib];
+      if (!A || !B) continue;
+      const abx = B.x - A.x, abz = B.z - A.z, L = Math.hypot(abx, abz), ux = abx / L, uz = abz / L;
+      const ax = A.x + ux * 44, az = A.z + uz * 44, bx = B.x - ux * 44, bz = B.z - uz * 44;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2, ml = Math.hypot(mx, mz) || 1;
+      const cx = mx + mx / ml * L * bow, cz = mz + mz / ml * L * bow;
+      const segLen = Math.hypot(bx - ax, bz - az) * (1 + bow), n = Math.max(8, Math.round(segLen / 2.5));
+      const pts = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, u = 1 - t;
+        let x = u * u * ax + 2 * u * t * cx + t * t * bx, z = u * u * az + 2 * u * t * cz + t * t * bz;
+        const tx = 2 * u * (cx - ax) + 2 * t * (bx - cx), tz = 2 * u * (cz - az) + 2 * t * (bz - cz), tl = Math.hypot(tx, tz) || 1;
+        const w = Math.sin(t * Math.PI) * ((_gwNoise(x * 0.025 + 7, z * 0.025) - 0.5) * 14);
+        x += -tz / tl * w; z += tx / tl * w;
+        pts.push(x, z);
+        put(x, z, lines.length, i);
+      }
+      lines.push(pts);
+    }
+    this._trails = { lines, grid, CS };
+    return this._trails;
+  }
+
+  _trailDist(x, z) {
+    const T = this._trails;
+    if (!T) return 1e9;
+    let best = 1e9;
+    const gx = Math.floor(x / T.CS), gz = Math.floor(z / T.CS);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const arr = T.grid.get((gx + a) * 1000 + gz + b);
+      if (!arr) continue;
+      for (let k = 0; k < arr.length; k += 2) {
+        const pts = T.lines[arr[k]], i = arr[k + 1] * 2;
+        const d = Math.hypot(x - pts[i], z - pts[i + 1]);
+        if (d < best) best = d;
+      }
+    }
+    return best;
+  }
+
   // P0-2 FIXED: Real Sculpted 3D FBM Rolling Terrain Height Function (Euphoria-Style FLATS at POIs & Roads!)
   terrainHeightAt(x, z) {
     if (this.isClassicArena) return 0;
@@ -1291,7 +1351,14 @@ class AsgardWorld {
     const ridge = _gwRidge(x * 0.006 - 2.3, z * 0.006 + 4.4, 3);
     const rawH = Math.max(0, (base - 0.38) * 14 + Math.max(0, ridge - 0.55) * 22);
     const edgeFade = Math.max(0, Math.min(1, (this.islandRadius - 8 - rDist) / 22));
-    return rawH * flatMask * edgeFade;
+    let h = rawH * flatMask * edgeFade;
+    // shallow lake south of the citadel (wadeable, ~1.1 m deep; the water plane sits at y = -0.3)
+    const le = this._lakeE(x, z);
+    if (le < 1.7) {
+      const sm = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+      h = h * sm(1.05, 1.7, le) - 1.1 * (1 - sm(0.25, 1.2, le));
+    }
+    return h;
   }
 
   /**
@@ -1358,6 +1425,7 @@ class AsgardWorld {
     const col = new THREE.Color();
     const tint = (hex, amt) => col.lerp(new THREE.Color(hex), Math.max(0, Math.min(1, amt)));
     const POI = window.GODWARS_DATA.POIS;
+    this._ensureTrails();
     for (let i = 0; i < posAttr.count; i++) {
       const vx = posAttr.getX(i), vy = posAttr.getY(i), vz = posAttr.getZ(i);
       const slope = 1 - nrm.getY(i);
@@ -1378,6 +1446,11 @@ class AsgardWorld {
           }
         }
       }
+      // ring trails (worn dirt, wider than the crisp ribbon on top) + muddy lake shore
+      const td = this._trailDist(vx, vz);
+      if (td < 8) dirtW = Math.max(dirtW, (1 - Math.max(0, td - 2.5) / 5.5) * 0.9);
+      const le = this._lakeE(vx, vz);
+      if (le < 1.45) dirtW = Math.max(dirtW, (1 - Math.max(0, le - 0.95) / 0.5) * 0.95);
       // biome tint (sRGB authored)
       col.setRGB(0.36, 0.47, 0.22);
       tint(0x8c8a48, (_gwFbm(vx * 0.018, vz * 0.018, 3) - 0.5) * 2.2);       // sun-dried meadow
@@ -2608,6 +2681,8 @@ class AsgardWorld {
   // Helper: Prevents Grass, Boulders, or Trees from EVER spawning inside Buildings, Plazas, or Roads!
   isBlockedForNature(x, z, margin = 2.0) {
     if (Math.hypot(x, z) < 54) return true; // Keep Valhalla Citadel marble plaza clean
+    if (this._lakeE(x, z) < 1.2 + margin * 0.04) return true;            // lake + muddy shore
+    if (this._trailDist(x, z) < 2.6 + margin * 0.5) return true;         // dirt trails
     for (const poi of window.GODWARS_DATA.POIS) {
       if (poi.id !== 'valhalla') {
         const len = Math.hypot(poi.x, poi.z);
@@ -2927,27 +3002,144 @@ class AsgardWorld {
   // own vertex colour and an up-facing normal, so it lights like the terrain and blends into it;
   // tufts shrink to nothing toward the radius edge (no pop-in line).
   // =========================================================================
+  // Crisp trail ribbons (the terrain's 3-5 m vertex blend alone is a blur) + the lake's water surface.
+  buildTrailsAndLake() {
+    if (this.isClassicArena) return;
+    const T = this._ensureTrails();
+    const dirt = window.ModelFactory.getPBR('dirt');
+    const pos = [], uv = [], edge = [], idx = [];
+    for (const pts of T.lines) {
+      const n = pts.length / 2;
+      let base = pos.length / 3;
+      for (let i = 0; i < n; i++) {
+        const x = pts[i * 2], z = pts[i * 2 + 1];
+        const j0 = Math.max(0, i - 1), j1 = Math.min(n - 1, i + 1);
+        let tx = pts[j1 * 2] - pts[j0 * 2], tz = pts[j1 * 2 + 1] - pts[j0 * 2 + 1];
+        const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+        const w = 1.7 + _gwNoise(x * 0.11, z * 0.11) * 1.1;
+        // fade out where the trail meets a compound, road or water (and under any building floor)
+        let fade = 1;
+        for (const p of window.GODWARS_DATA.POIS) { const d = Math.hypot(x - p.x, z - p.z); fade = Math.min(fade, Math.max(0, Math.min(1, (d - 40) / 8))); }
+        if (this._lakeE(x, z) < 1.1) fade = 0;
+        for (const sfc of this.walkableSurfaces) if (x > sfc.minX - 1 && x < sfc.maxX + 1 && z > sfc.minZ - 1 && z < sfc.maxZ + 1) { fade = 0; break; }
+        for (let k = -2; k <= 2; k++) {
+          const ox = -tz * w * k / 2, oz = tx * w * k / 2;
+          const px = x + ox, pz = z + oz;
+          pos.push(px, this.terrainHeightAt(px, pz) + 0.06, pz);
+          uv.push(px / 7 * 0.8, pz / 7 * 0.8);
+          edge.push(Math.abs(k) / 2, fade);
+        }
+        if (i > 0) {
+          const r0 = base + (i - 1) * 5, r1 = base + i * 5;
+          for (let k = 0; k < 4; k++) idx.push(r0 + k, r1 + k, r0 + k + 1, r0 + k + 1, r1 + k, r1 + k + 1);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('gwEdge', new THREE.Float32BufferAttribute(edge, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ map: dirt.map, normalMap: dirt.normalMap || null, color: new THREE.Color(0xb59a7c), roughness: 0.95, metalness: 0,
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, envMapIntensity: 0.3 });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = 'attribute vec2 gwEdge;\nvarying vec2 vGwEdge;\nvarying vec2 vGwXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGwEdge = gwEdge; vGwXZ = position.xz;');
+      sh.fragmentShader = 'varying vec2 vGwEdge;\nvarying vec2 vGwXZ;\n' + sh.fragmentShader.replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+        float gwN = texture2D(map, vGwXZ * 0.031).g;
+        diffuseColor.a *= (1.0 - smoothstep(0.45 + 0.25 * gwN, 1.0, vGwEdge.x)) * vGwEdge.y;`);
+    };
+    mat.customProgramCacheKey = () => 'gwTrail';
+    const trail = new THREE.Mesh(geo, mat);
+    trail.receiveShadow = true;
+    trail.renderOrder = -1;
+    trail.userData.gwTrail = true;
+    this.scene.add(trail);
+    this.trailMesh = trail;
+
+    // water: one flat disc at y = -0.3; the terrain hides everything outside the shoreline
+    const L = this._lake;
+    const wc = document.createElement('canvas'); wc.width = wc.height = 128;
+    const wx = wc.getContext('2d'), img = wx.createImageData(128, 128);
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const f = (a, b) => Math.sin((x * a + y * b) * Math.PI * 2 / 128);
+      const hx = 0.5 * f(3, 1) + 0.3 * f(-2, 5) + 0.2 * f(7, -3), hy = 0.5 * f(1, 4) + 0.3 * f(5, -2) + 0.2 * f(-3, 7);
+      const o = (y * 128 + x) * 4;
+      img.data[o] = 128 + hx * 60; img.data[o + 1] = 128 + hy * 60; img.data[o + 2] = 255; img.data[o + 3] = 255;
+    }
+    wx.putImageData(img, 0, 0);
+    const wn = new THREE.CanvasTexture(wc);
+    wn.wrapS = wn.wrapT = THREE.RepeatWrapping; wn.repeat.set(6, 4);
+    const water = new THREE.Mesh(new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(0x0f3a40).convertSRGBToLinear(), roughness: 0.16, metalness: 0.0, normalMap: wn,
+        normalScale: new THREE.Vector2(0.3, 0.3), transparent: true, opacity: 0.88, envMapIntensity: 0.55, depthWrite: false }));
+    water.scale.set(L.rx * 1.45, 1, L.rz * 1.45);
+    water.position.set(L.x, -0.3, L.z);
+    water.receiveShadow = true;
+    water.userData.gwWater = true;
+    this.scene.add(water);
+    this.lakeWater = water;
+  }
+
   buildNearGrass() {
     if (this.isClassicArena || !this._terrainGrid) return;
     const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const max = coarse ? 1500 : 3400;
     const radius = coarse ? 21 : 28;
-    // blade-card texture: white tapered blades (the instance colour supplies the hue), darker roots
-    const c = document.createElement('canvas'); c.width = 128; c.height = 128;
-    const x = c.getContext('2d');
-    let sd = 99; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < 22; i++) {
-      const bx = 10 + rnd() * 108, h = 70 + rnd() * 55, lean = (rnd() - 0.5) * 34, w = 3 + rnd() * 3.5;
-      const gr = x.createLinearGradient(0, 128, 0, 128 - h);
-      const tip = 200 + Math.floor(rnd() * 55);
-      gr.addColorStop(0, 'rgb(120,120,120)'); gr.addColorStop(0.5, `rgb(${tip - 25},${tip - 25},${tip - 25})`); gr.addColorStop(1, `rgb(${tip},${tip},${tip})`);
-      x.fillStyle = gr;
-      x.beginPath(); x.moveTo(bx - w, 128); x.quadraticCurveTo(bx - w * 0.4 + lean * 0.4, 128 - h * 0.55, bx + lean, 128 - h);
-      x.quadraticCurveTo(bx + w * 0.4 + lean * 0.4, 128 - h * 0.55, bx + w, 128); x.closePath(); x.fill();
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.encoding = THREE.sRGBEncoding;
-    tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter;
+    // Blade-card textures. RGB is painted EVERYWHERE (alpha only cuts the blades): with transparent-black
+    // outside the blades, mipmapping bled black into every edge and the tufts read as dark spikes.
+    const mkTex = (flowers) => {
+      const S = 128, c = document.createElement('canvas'); c.width = S; c.height = S;
+      const x = c.getContext('2d');
+      let sd = flowers ? 7 : 99; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      const blades = flowers ? 14 : 34;
+      for (let i = 0; i < blades; i++) {
+        const bx = 6 + rnd() * 116, h = 48 + rnd() * 76, lean = (rnd() - 0.5) * 40, w = 1.8 + rnd() * 2.6;
+        x.fillStyle = '#fff';
+        x.beginPath(); x.moveTo(bx - w, S); x.quadraticCurveTo(bx - w * 0.3 + lean * 0.45, S - h * 0.55, bx + lean, S - h);
+        x.quadraticCurveTo(bx + w * 0.3 + lean * 0.45, S - h * 0.55, bx + w, S); x.closePath(); x.fill();
+      }
+      const heads = [];
+      if (flowers) {
+        for (let i = 0; i < 9; i++) {
+          const fx = 12 + rnd() * 104, fy = 18 + rnd() * 50;
+          x.strokeStyle = '#fff'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(fx + (rnd() - 0.5) * 10, S); x.lineTo(fx, fy); x.stroke();
+          heads.push([fx, fy, 3.2 + rnd() * 2.2, i % 3]);
+          x.fillStyle = '#fff'; x.beginPath(); x.arc(fx, fy, heads[i][2], 0, Math.PI * 2); x.fill();
+        }
+      }
+      const mask = x.getImageData(0, 0, S, S).data;
+      const data = new Uint8Array(S * S * 4);
+      // flower head colours (sRGB): white daisy, butter yellow, lavender
+      const HC = [[245, 244, 236], [250, 214, 92], [196, 160, 236]];
+      for (let py = 0; py < S; py++) {
+        const hgt = 1 - py / S;                          // 0 root .. 1 top of the card
+        const g = Math.round(205 + 50 * Math.min(1, hgt * 1.3));
+        for (let px = 0; px < S; px++) {
+          const o = (py * S + px) * 4;
+          // rows are flipped: DataTexture row 0 is the BOTTOM of the card
+          const mo = ((S - 1 - py) * S + px) * 4;
+          data[o] = g; data[o + 1] = g; data[o + 2] = g;
+          data[o + 3] = mask[mo + 3] > 110 ? 255 : 0;
+        }
+      }
+      for (const [fx, fy, fr, k] of heads) {
+        for (let py = Math.floor(fy - fr - 1); py <= fy + fr + 1; py++) for (let px = Math.floor(fx - fr - 1); px <= fx + fr + 1; px++) {
+          if (px < 0 || py < 0 || px >= S || py >= S) continue;
+          const d = Math.hypot(px - fx, py - fy);
+          if (d > fr + 0.5) continue;
+          const o = ((S - 1 - py) * S + px) * 4, cc = HC[k], centre = d < fr * 0.35 && k === 0;
+          data[o] = centre ? 240 : cc[0]; data[o + 1] = centre ? 190 : cc[1]; data[o + 2] = centre ? 60 : cc[2];
+          data[o + 3] = 254;                             // alpha 254 marks a flower head (keeps its colour, see shader)
+        }
+      }
+      const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+      t.encoding = THREE.sRGBEncoding;
+      t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      return t;
+    };
+    const tex = mkTex(false), ftex = mkTex(true);
     // two crossed cards, 0.75 m wide x 0.5 m tall, normals straight up (lit like the ground under them)
     const card = (rot) => { const g = new THREE.PlaneGeometry(0.75, 0.5); g.translate(0, 0.25, 0); g.rotateY(rot); return g; };
     const a = card(0), b = card(Math.PI / 2), geo = new THREE.BufferGeometry();
@@ -2957,7 +3149,8 @@ class AsgardWorld {
     idx.set(ia); for (let i = 0; i < ib.length; i++) idx[ia.length + i] = ib[i] + off; geo.setIndex(new THREE.BufferAttribute(idx, 1));
     const nr = geo.attributes.normal; for (let i = 0; i < nr.count; i++) nr.setXYZ(i, 0, 1, 0);
     const U = this._grassU = { gwTime: { value: 0 }, gwCam: { value: new THREE.Vector3() }, gwR: { value: radius } };
-    const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
+    const mkMat = (map, flowers) => {
+    const mat = new THREE.MeshLambertMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = 'uniform float gwTime; uniform vec3 gwCam; uniform float gwR;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -2971,17 +3164,31 @@ class AsgardWorld {
       // both card faces take the FRONT (up-normal) lighting: Lambert's back-face term used the flipped,
       // down-facing normal and every tuft seen from behind rendered black
       sh.fragmentShader = sh.fragmentShader.replace('( gl_FrontFacing ) ? vLightFront : vLightBack', 'vLightFront').replace('( gl_FrontFacing ) ? vIndirectFront : vIndirectBack', 'vIndirectFront');
+      // flower heads (alpha 254 in the texture) keep their own colour instead of the ground tint
+      if (flowers) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+        vec4 texelColor = mapTexelToLinear(texture2D(map, vUv));
+        float gwHead = step(texelColor.a, 0.999) * step(0.9, texelColor.a);
+        diffuseColor.rgb = mix(diffuseColor.rgb * vColor * texelColor.rgb, texelColor.rgb * 0.55, gwHead);
+        diffuseColor.a *= texelColor.a;`).replace('#include <color_fragment>', '');
     };
-    mat.customProgramCacheKey = () => 'gwNearGrass';
-    const inst = new THREE.InstancedMesh(geo, mat, max);
-    inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    inst.setColorAt(0, new THREE.Color(1, 1, 1));
-    inst.count = 0;
-    inst.frustumCulled = false;
-    inst.castShadow = false; inst.receiveShadow = true;
-    inst.userData.gwNearGrass = true;
-    this.scene.add(inst);
-    this.nearGrass = { inst, max, radius, cells: new Map(), cx: 1e9, cz: 1e9, dens: max / (Math.PI * radius * radius) };
+    mat.customProgramCacheKey = () => flowers ? 'gwNearFlowers' : 'gwNearGrass';
+    return mat;
+    };
+    const mkInst = (mat, n) => {
+      const inst = new THREE.InstancedMesh(geo, mat, n);
+      inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      inst.setColorAt(0, new THREE.Color(1, 1, 1));
+      inst.count = 0;
+      inst.frustumCulled = false;
+      inst.castShadow = false; inst.receiveShadow = true;
+      inst.userData.gwNearGrass = true;
+      this.scene.add(inst);
+      return inst;
+    };
+    const inst = mkInst(mkMat(tex, false), max);
+    const fmax = Math.round(max * 0.16);
+    const finst = mkInst(mkMat(ftex, true), fmax);
+    this.nearGrass = { inst, finst, max, fmax, radius, cells: new Map(), cx: 1e9, cz: 1e9, dens: max / (Math.PI * radius * radius) };
   }
 
   _nearGrassCell(ix, iz, canBuild) {
@@ -3012,12 +3219,13 @@ class AsgardWorld {
   }
 
   updateNearGrass(camPos, time) {
+    if (this.lakeWater) { const o = this.lakeWater.material.normalMap.offset; o.x = time * 0.012; o.y = time * 0.007; }
     const NG = this.nearGrass;
     if (!NG || !camPos) return;
     this._grassU.gwTime.value = time;
     this._grassU.gwCam.value.copy(camPos);
     const ground = this.terrainHeightAt(camPos.x, camPos.z);
-    NG.inst.visible = camPos.y - ground < 45;                  // skydive / dropship: nothing to see
+    NG.inst.visible = NG.finst.visible = camPos.y - ground < 45;   // skydive / dropship: nothing to see
     if (!NG.inst.visible) return;
     if (!NG.pending && Math.hypot(camPos.x - NG.cx, camPos.z - NG.cz) < 3) return;
     NG.cx = camPos.x; NG.cz = camPos.z;
@@ -3029,7 +3237,7 @@ class AsgardWorld {
     const x0 = Math.floor((camPos.x - R) / CS), x1 = Math.floor((camPos.x + R) / CS);
     const z0 = Math.floor((camPos.z - R) / CS), z1 = Math.floor((camPos.z + R) / CS);
     const m = _gwGrassM, q = _gwGrassQ, sc = _gwGrassS, ps = _gwGrassP, col = _gwGrassC, up = _gwGrassUp;
-    let k = 0;
+    let k = 0, kf = 0;
     for (let iz = z0; iz <= z1 && k < NG.max; iz++) {
       for (let ix = x0; ix <= x1 && k < NG.max; ix++) {
         const fresh = !NG.cells.has(ix * 10007 + iz);
@@ -3043,18 +3251,23 @@ class AsgardWorld {
           q.setFromAxisAngle(up, pts[i + 3]);
           const s = pts[i + 4]; sc.set(s, s * (0.85 + pts[i + 8] * 0.4), s);
           m.compose(ps, q, sc);
-          NG.inst.setMatrixAt(k, m);
-          // ground tint x texture average, a touch brighter at the tips' side so the field reads
-          const v = 0.92 + pts[i + 8] * 0.3;
-          col.setRGB(pts[i + 5] * v, pts[i + 6] * v, pts[i + 7] * v);
-          NG.inst.setColorAt(k, col);
-          k++;
+          // tint = ground vertex colour x the grass albedo's mean (linear 0.60, 0.63, 0.48) so tufts match the
+          // terrain they grow from; slight per-tuft variation, sun-bleached tips come from the texture ramp
+          const v = 0.95 + pts[i + 8] * 0.22;
+          col.setRGB(pts[i + 5] * 0.6 * v, pts[i + 6] * 0.63 * v, pts[i + 7] * 0.48 * v);
+          if (pts[i + 8] < 0.14 && kf < NG.fmax) {       // ~1 in 7 tufts is a wildflower clump
+            NG.finst.setMatrixAt(kf, m); NG.finst.setColorAt(kf, col); kf++;
+          } else {
+            NG.inst.setMatrixAt(k, m); NG.inst.setColorAt(k, col); k++;
+          }
         }
       }
     }
-    NG.inst.count = k;
-    NG.inst.instanceMatrix.needsUpdate = true;
-    if (NG.inst.instanceColor) NG.inst.instanceColor.needsUpdate = true;
+    NG.inst.count = k; NG.finst.count = kf;
+    for (const I of [NG.inst, NG.finst]) {
+      I.instanceMatrix.needsUpdate = true;
+      if (I.instanceColor) I.instanceColor.needsUpdate = true;
+    }
   }
 
   buildEuphoriaInstancedNature() {
@@ -3150,6 +3363,33 @@ class AsgardWorld {
       dummy.updateMatrix();
       (isPine ? pines : broad).push(mtx().copy(dummy.matrix));
       this.colliders.push({ minX: tx - 0.5, maxX: tx + 0.5, minZ: tz - 0.5, maxZ: tz + 0.5, minY: ty, maxY: ty + 5, isClimbable: false });
+    }
+    // Groves: clustered pines with a broadleaf or two on the rim, so the island reads as woods and
+    // clearings instead of an even sprinkle (30 lone trees on a phone looked empty from the drop).
+    // Pines are 448 tris and share the instanced meshes above: no extra draw calls.
+    const groves = coarse ? 16 : 28;
+    const POIS = window.GODWARS_DATA.POIS;
+    for (let gI = 0, tries = 0; gI < groves && tries < groves * 10; tries++) {
+      const ga = rand() * Math.PI * 2, gr0 = 62 + Math.sqrt(rand()) * (this.islandRadius - 80);
+      const gx = Math.cos(ga) * gr0, gz = Math.sin(ga) * gr0;
+      if (this.isBlockedForNature(gx, gz, 8) || POIS.some(p => Math.hypot(gx - p.x, gz - p.z) < 48)) continue;
+      gI++;
+      const n = (coarse ? 6 : 9) + Math.floor(rand() * 5), gr = 7 + rand() * 7;
+      for (let k = 0, placed = 0; k < n * 2 && placed < n; k++) {
+        const a2 = rand() * Math.PI * 2, d = Math.sqrt(rand()) * gr;
+        const tx = gx + Math.cos(a2) * d, tz = gz + Math.sin(a2) * d;
+        if (this.isBlockedForNature(tx, tz, 3.0) || POIS.some(p => Math.hypot(tx - p.x, tz - p.z) < 36)) continue;
+        const ty = this.terrainHeightAt(tx, tz);
+        const rim = d > gr * 0.72 && rand() < 0.35;
+        const ts = (rim ? 0.8 : 0.75) + rand() * (rim ? 0.5 : 0.75);
+        dummy.position.set(tx, ty - 0.15, tz);
+        dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+        dummy.scale.set(ts, ts * (0.9 + rand() * 0.35), ts);
+        dummy.updateMatrix();
+        (rim ? broad : pines).push(mtx().copy(dummy.matrix));
+        placed++;
+        this.colliders.push({ minX: tx - 0.45, maxX: tx + 0.45, minZ: tz - 0.45, maxZ: tz + 0.45, minY: ty, maxY: ty + 5, isClimbable: false });
+      }
     }
     // mountain-foot pine belt (outside the playable radius: visual only, no shadow pass cost!)
     const outerPines = [];
