@@ -4073,6 +4073,13 @@ class GodWarsGame {
             if (idx === 0) ped.charMount.rotation.y = this.lobbyOrbitYaw + Math.sin(now * 0.0008) * 0.25;
             ped.charMount.children.forEach(ch => {
               if (ch.userData && ch.userData.mixer) ch.userData.mixer.update(dt);
+              // squad on the pedestals holds their guns in the idle rifle stance (breathing, bladed
+              // hips) instead of standing in the GLB's stiff bind pose; centre = your primary
+              if (window.HeroAnim && window.HeroAnim.findRig(ch)) {
+                const lo = this.selectedLoadout || [];
+                const wid = idx === 0 ? (lo[0] || 'm4a1') : (idx === 1 ? 'ak47' : 'kriss');
+                window.HeroAnim.drive(ch, { grounded: true, reload: -1, melee: -1, weaponId: wid === 'dual_kriss' ? 'kriss' : wid }, dt);
+              }
             });
           });
         }
