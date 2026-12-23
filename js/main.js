@@ -4069,9 +4069,8 @@ class GodWarsGame {
       if (!this._fpsEl) this._fpsEl = document.getElementById('hud-fps');
       if (this._fpsEl) this._fpsEl.textContent = `${fps} FPS`;
       // Keep full visual quality (PostFX & shadows intact); only cap extreme mobile DPR if needed
-      if (this.forceMobileUI && this.matchActive && fps < 30 && this.renderer && this.renderer.getPixelRatio() > 0.85) {
-        this.renderer.setPixelRatio(0.85);
-      }
+      // (Resolution is owned by the governor in lobby.js. A second override here fought it: every 2 s
+      // the canvas was resized between two pixel ratios = the screen flickered on slower phones.)
       this.fpsFrames = 0;
       this.fpsTimer = 0;
     }
@@ -4135,7 +4134,7 @@ class GodWarsGame {
       const LOOT_RANGE = { low: 55, medium: 70, high: 95, ultra: 130 };
       window.GWPerf.cullInteractables(this.world, this.camera.position, LOOT_RANGE[this.qualityPreset] || 95);
       window.GWPerf.botShadowLOD(this.bots, this.camera.position);
-      const DETAIL = { low: 55, medium: 85, high: 140, ultra: 220 };
+      const DETAIL = { low: 75, medium: 110, high: 150, ultra: 220 }; // small props pop at <6 px on a phone screen
       const fogFar = this.scene.fog && this.scene.fog.far ? this.scene.fog.far : this.camera.far;
       window.GWPerf.updateDetailLOD(this.scene, this.camera.position, (DETAIL[this.qualityPreset] || 140) * (this._govDetail || 1), fogFar * 1.02);
     }

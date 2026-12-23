@@ -2218,7 +2218,11 @@ class AsgardWorld {
           // sin(y*0.3) bands read as red scribbles across every horizon.)
           float rise = gwN(vec2(arc * 0.045, y * 0.018 - uTime * 0.32));
           rise = rise * 0.65 + 0.35 * gwN(vec2(arc * 0.13, y * 0.05 - uTime * 0.6));
-          float st = smoothstep(0.6, 1.0, gwN(vec2(arc * 0.55, y * 0.0035 - uTime * 0.22)));
+          // Fine streaks fade out with distance: across the map they were 1-3 px wide and shimmered
+          // (aliasing flicker) on every camera move, worst at phone resolutions.
+          float fineK = 1.0 - smoothstep(25.0, 110.0, dist);
+          float st = smoothstep(0.6, 1.0, gwN(vec2(arc * 0.55, y * 0.0035 - uTime * 0.22))) * fineK;
+          rise = mix(gwN(vec2(arc * 0.045, y * 0.018 - uTime * 0.32)), rise, fineK);
           float band = pow(0.5 + 0.5 * sin(y * 0.055 - uTime * 0.8 + rise * 2.5), 8.0);
           float foot = 1.0 - smoothstep(0.0, 14.0, y);
           float hFade = 1.0 - smoothstep(18.0, 160.0, y);

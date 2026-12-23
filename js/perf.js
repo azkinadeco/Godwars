@@ -271,15 +271,8 @@
         if (!m || !b.position) continue;
         // weapons are swapped on loot, so re-check every few seconds (a traverse of ~40 nodes)
         if (!(m.userData._gwPruneAt > now)) { m.userData._gwPruneAt = now + 3000; this.pruneReplaced(m); }
-        const dx = b.position.x - camPos.x, dz = b.position.z - camPos.z;
-        const far = dx * dx + dz * dz > r2;
-        if (b._gwShadowFar === far) continue;
-        b._gwShadowFar = far;
-        m.traverse(o => {
-          if (!o.isMesh) return;
-          if (o.userData._gwCast === undefined) o.userData._gwCast = o.castShadow;
-          o.castShadow = far ? false : o.userData._gwCast;
-        });
+        // Shadow casting itself is owned by HeroAnim.updateActors (38 m). A second toggle here fought
+        // it and switched bot shadows on/off between 38-55 m.
       }
     },
 
@@ -321,7 +314,9 @@
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz) - it.r;
         const r = it.r;
         const lim = r < 1.5 ? detail : r < 4 ? detail * 1.8 : r < 12 ? detail * 3 : far;
-        const hide = d > lim;
+        // 12% hysteresis: without it, props sitting at the limit toggled every 10 frames as the
+        // camera bobbed (visible flicker on the horizon).
+        const hide = it.o._gwLodHid ? d > lim * 0.88 : d > lim;
         if (hide) hidden++;
         if (it.o._gwLodHid !== hide) { it.o._gwLodHid = hide; it.o.layers.mask = hide ? 0 : 1; }
       }
@@ -351,6 +346,7 @@
       };
       if (MF) {
         add(MF._texCache, 0);
+        add(MF._fpTex, 0);
         for (const k in (MF._glbCache || {})) {
           const c = MF._glbCache[k];
           if (c && c.scene) c.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { for (const p in m) if (m[p] && m[p].isTexture) keep.add(m[p]); }); });

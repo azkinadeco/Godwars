@@ -988,6 +988,53 @@ window.ModelFactory = {
       // tan tactical leather: reads against the dark gunmetal (black gloves vanished into the gun)
       const leatherMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x6a5644).convertSRGBToLinear(), metalness: 0.0, roughness: 0.72 });
 
+      // Procedural surface detail (no extra downloads): woven fabric for the sleeve, pebbled grain for the
+      // leather. The flat-shaded arms were the one thing always on screen that read as untextured plastic.
+      if (!this._fpTex) {
+        const mk = (size, draw, srgb) => {
+          const c = document.createElement('canvas'); c.width = c.height = size;
+          const x = c.getContext('2d'); draw(x, size);
+          const t = new THREE.CanvasTexture(c);
+          t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+          if (srgb) t.encoding = THREE.sRGBEncoding;
+          return t;
+        };
+        // height -> tangent-space normal map
+        const toNormal = (h, size, k) => mk(size, (x) => {
+          const img = x.createImageData(size, size);
+          for (let yy = 0; yy < size; yy++) for (let xx = 0; xx < size; xx++) {
+            const at = (a, b) => h[((b + size) % size) * size + ((a + size) % size)];
+            const dx = (at(xx + 1, yy) - at(xx - 1, yy)) * k, dy = (at(xx, yy + 1) - at(xx, yy - 1)) * k;
+            const l = Math.hypot(dx, dy, 1), i = (yy * size + xx) * 4;
+            img.data[i] = (-dx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (dy / l * 0.5 + 0.5) * 255;
+            img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+          }
+          x.putImageData(img, 0, 0);
+        }, false);
+        const S = 128, weave = new Float32Array(S * S), grain = new Float32Array(S * S);
+        let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        for (let yy = 0; yy < S; yy++) for (let xx = 0; xx < S; xx++) {
+          const u = xx / S * 32 * Math.PI, v = yy / S * 32 * Math.PI;   // 16 threads per tile
+          const over = (Math.floor(xx / 4) + Math.floor(yy / 4)) % 2;   // plain weave over/under
+          weave[yy * S + xx] = (over ? Math.abs(Math.sin(u)) : Math.abs(Math.sin(v))) * 0.8 + rnd() * 0.2;
+        }
+        for (let i = 0; i < 900; i++) {                                 // leather pebbles
+          const cx = rnd() * S, cy = rnd() * S, r = 1.5 + rnd() * 2.5;
+          for (let yy = -4; yy <= 4; yy++) for (let xx = -4; xx <= 4; xx++) {
+            const d = Math.hypot(xx, yy) / r; if (d >= 1) continue;
+            const id = (((Math.floor(cy) + yy) + S) % S) * S + (((Math.floor(cx) + xx) + S) % S);
+            grain[id] = Math.max(grain[id], Math.sqrt(1 - d * d));
+          }
+        }
+        const fabricCol = mk(S, (x, n) => {
+          x.fillStyle = '#ffffff'; x.fillRect(0, 0, n, n);
+          for (let i = 0; i < 1400; i++) { const g = 200 + Math.floor(rnd() * 55); x.fillStyle = `rgba(${g},${g},${g},0.5)`; x.fillRect(rnd() * n, rnd() * n, 1 + rnd() * 3, 1); }
+          x.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < n; i += 32) x.fillRect(0, i, n, 1); // seams
+        }, true);
+        this._fpTex = { fabricN: toNormal(weave, S, 2.2), fabricC: fabricCol, leatherN: toNormal(grain, S, 1.6) };
+        this._fpTex.fabricN.repeat.set(3, 6); this._fpTex.fabricC.repeat.set(1, 2); this._fpTex.leatherN.repeat.set(2, 2);
+      }
+
       // Shared smooth primitives for the hands (built once per session).
       if (!this._fpGeo) {
         const sleeveProfile = [[0.0, 0.0], [0.036, 0.0], [0.04, 0.04], [0.052, 0.14], [0.06, 0.26], [0.066, 0.4], [0.074, 0.58], [0.078, 0.8], [0.0, 0.8]].map(([r, y]) => new THREE.Vector2(r, y));
@@ -1002,6 +1049,10 @@ window.ModelFactory = {
         };
       }
       const FG = this._fpGeo;
+      const FT = this._fpTex;
+      sleeveMat.map = FT.fabricC; sleeveMat.normalMap = FT.fabricN; sleeveMat.normalScale.set(0.9, 0.9);
+      leatherMat.normalMap = FT.leatherN; leatherMat.normalScale.set(0.6, 0.6); leatherMat.roughness = 0.62;
+      plateMat.normalMap = FT.leatherN; plateMat.normalScale.set(0.15, 0.15);
       const glowMat = new THREE.MeshBasicMaterial({ color: hData.hexAccent });
 
       const buildHand = (side, anchor, forearmDir) => {

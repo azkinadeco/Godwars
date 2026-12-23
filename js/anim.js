@@ -878,7 +878,9 @@
         mesh.visible = true;
       }
       // Only cast shadows for bots within 38m (saves ~85% of skinned shadow-pass triangles!)
-      _setCastShadow(mesh, d < 38 && !behind);
+      // Distance only: a bot behind you still throws its shadow into view, so toggling on "behind"
+      // made shadows pop in and out while turning.
+      _setCastShadow(mesh, d < 38);
       // Hide high-poly 3rd-person weapon (5,000 tris) on distant bots > 48m (invisible at 2px)
       const ud = mesh.userData;
       if (ud.gun && !b.unarmed && !b.holstered) {

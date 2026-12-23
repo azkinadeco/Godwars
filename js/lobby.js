@@ -100,7 +100,9 @@
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     let dirty = false;
 
-    const shadowsOn = Q.shadows > 0;
+    // Governor floor (weakest phones): no sun shadows at all rather than strobing, rarely-updated ones.
+    const govFloor = this.matchActive && this._gov && this._gov.level >= GOV_SCALE.length - 1;
+    const shadowsOn = Q.shadows > 0 && !govFloor;
     if (this.renderer.shadowMap.enabled !== shadowsOn) { this.renderer.shadowMap.enabled = shadowsOn; dirty = true; }
     const wantShadowType = (q === 'ultra' && THREE.PCFSoftShadowMap !== undefined) ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (wantShadowType !== undefined && this.renderer.shadowMap.type !== wantShadowType) {
@@ -140,20 +142,31 @@
   // it back once there is headroom. Pixel ratio changes are free (no shader recompiles).
   // =======================================================================
   const GOV_SCALE = [1, 0.85, 0.72, 0.62];
-  const GOV_SHADOW_STRIDE = [0, 4, 6, 8];
-  const GOV_DETAIL = [1, 0.85, 0.7, 0.6];
+  // Shadow refresh is capped at every 3rd frame: at 30 fps a stride of 8 updated shadows ~4x/s and
+  // every moving shadow strobed (the floor level drops shadows entirely instead). Detail distance
+  // still shrinks, but level changes are now rare (see below), so it no longer pops props repeatedly.
+  const GOV_SHADOW_STRIDE = [0, 3, 3, 3];
+  const GOV_DETAIL = [1, 0.85, 0.72, 0.62];
   P.lv4Governor = function (now) {
     if (!this.matchActive || !this.renderer || !this.gfx || this.gfx.quality !== 'auto' || document.hidden) return;
-    const g = this._gov || (this._gov = { level: 0, last: now, acc: 0, n: 0, since: now, good: 0 });
+    const g = this._gov || (this._gov = { level: 0, last: now, acc: 0, n: 0, since: now, good: 0, bad: 0, ups: 0, changed: now });
     const dt = now - g.last; g.last = now;
     if (dt <= 0 || dt > 250) return; // tab switch, GC hitch or loading stall: not a GPU signal
     g.acc += dt; g.n++;
     if (now - g.since < 2000) return;
     const avg = g.acc / g.n; g.acc = 0; g.n = 0; g.since = now;
     const budget = 1000 / ((this.gfx && this.gfx.fps) || 60);
-    if (avg > budget * 1.22 && g.level < GOV_SCALE.length - 1) { g.level++; g.good = 0; this.lv4ApplyGovernor(); }
-    else if (avg < budget * 1.06) { if (++g.good >= 4 && g.level > 0) { g.level--; g.good = 0; this.lv4ApplyGovernor(); } }
-    else g.good = 0;
+    // Each change resizes the canvas, so it must be rare: step down after 2 slow windows (4 s), up only
+    // after 20 s of headroom, never within 10 s of the last change, and at most twice per match
+    // (a phone that keeps bouncing between two levels stays on the lower one).
+    if (now - g.changed < 10000) return;
+    if (avg > budget * 1.22) {
+      g.good = 0;
+      if (++g.bad >= 2 && g.level < GOV_SCALE.length - 1) { g.level++; g.bad = 0; g.changed = now; this.lv4ApplyGovernor(); }
+    } else if (avg < budget * 1.06) {
+      g.bad = 0;
+      if (++g.good >= 10 && g.level > 0 && g.ups < 2) { g.level--; g.ups++; g.good = 0; g.changed = now; this.lv4ApplyGovernor(); }
+    } else { g.good = 0; g.bad = 0; }
   };
   P.lv4ApplyGovernor = function () {
     const lv = (this._gov && this._gov.level) || 0;
