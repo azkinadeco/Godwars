@@ -72,6 +72,18 @@ loop: `renderer.info.memory.geometries` must stay flat.
   normal fix, alpha shadows); `_instanceGLB` adds per-tree tint. Old `blender_generate_trees.py` is superseded.
 - Rocks: `tools/blender_generate_rocks.py` -> `rock_boulder_{0,1,2}.glb`; `AsgardWorld._buildRocks()` draws every
   boulder as 3 InstancedMeshes (procedural fallback, swapped to the GLB on load).
+- Surface textures (no Blender): `python3 tools/gen_terrain_textures.py` (grass / dirt albedo) and
+  `python3 tools/gen_building_textures.py` (marble, stone_tiles, metal_panel, concrete, roof: albedo + normal),
+  tileable numpy paintings written as 1024 + 512 JPEGs. Albedo means are matched to the previous files so
+  material tints stay valid; `--preview out.jpg` renders a contact sheet instead of writing.
+- Asset warm-up: `ModelFactory.warmCoreAssets()` (called once at boot) loads the 9 weapons, then the dropship,
+  building shells, forests and boulders one at a time while the lobby is idle (paused during a match), so the
+  player never holds the procedural placeholder gun. Add new always-visible GLBs to its list.
+- Near grass: `AsgardWorld.buildNearGrass()` / `updateNearGrass(camPos, time)` (called from the main loop):
+  one InstancedMesh of tufts within ~21 m (phone) / 28 m, refilled after 3 m of camera movement, points made
+  lazily per 6 m cell (max 2 new cells / frame). Uses `_terrainGrid` (terrain vertex colours + blend weights).
+- Phone colour grade: `js/post.js` patches `THREE.ShaderChunk.tonemapping_fragment` (only active when the
+  renderer tone-maps, i.e. PostFX off); the CSS `#gw-vignette` hides under `body.gw-post-on`.
 - After exporting a GLB: bump the version string in `ModelFactory._loadSingleGLB` (`GW_ASSET_VER`
   fallback) and `CACHE_NAME` in `sw.js`, and add the file to `HD_ASSET_MANIFEST`.
 - Lobby thumbnails: `tools/blender_render_ui_thumbs.py -- weapons [ids…]`.

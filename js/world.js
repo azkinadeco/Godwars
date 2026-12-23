@@ -810,6 +810,27 @@ class AsgardWorld {
 
     const roofY = floorCount * fh;
 
+    // ---- corner quoins: alternating long / short proud stone blocks up every corner, plus a taller
+    // rusticated base band. Breaks the box silhouette at the corners (visual; shared geometry so the
+    // perf pass instances them).
+    if (!this._quoinGeo) {
+      this._quoinGeo = [new THREE.BoxGeometry(1.15, 0.5, 0.62), new THREE.BoxGeometry(0.62, 0.5, 1.15)];
+      this._quoinMat = trimMat === M.cornice ? M.stone : M.cornice;
+    }
+    for (const [qx, qz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+      const ox = Math.sign(qx - cx), oz = Math.sign(qz - cz);
+      for (let y = 0.75, k = 0; y < roofY - 0.3; y += 0.62, k++) {
+        const long = k % 2 === 0;
+        const geo = this._quoinGeo[long ? 0 : 1];
+        // long block runs along the X face, short along Z (and swap every course)
+        const lx = long ? 1.15 : 0.62, lz = long ? 0.62 : 1.15;
+        const m = new THREE.Mesh(geo, this._quoinMat);
+        m.position.set(qx - ox * (lx / 2 - 0.12), y + 0.25, qz - oz * (lz / 2 - 0.12));
+        m.castShadow = false; m.receiveShadow = true;   // a 12 cm proud block casts nothing visible; keeps the shadow pass flat
+        this.scene.add(m);
+      }
+    }
+
     // ---- Attach Apex Legends-Style Blender Modular Architectural Shell (zero auto-AABB collider -> 100% open doors/windows!)
     if (window.ModelFactory && window.ModelFactory.attachBlenderGLB) {
       let archId = 'bldg_valhalla_pavilion';
