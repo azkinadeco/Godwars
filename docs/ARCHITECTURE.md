@@ -59,6 +59,10 @@ loop: `renderer.info.memory.geometries` must stay flat.
 ## Assets
 - Blender scripts in `tools/` generate every GLB (`blender_generate_weapons_v2.py`: all 9 weapon GLBs;
   `dual_kriss` reuses `weapon_kriss.glb` twice). Run Blender with the full app binary (see `AGENTS.md`).
+- Hero textures: `tools/blender_bake_hero_textures.py [heroes…] [--out DIR] [--preview DIR]` bakes the rigged
+  `hero_*.glb` (vertex-colour sources) into one textured body material (col + ORM JPEGs) + the emissive glow.
+  It needs the UN-baked source GLB (the vertex colours are dropped on export; it refuses baked input), so
+  re-run from `git show <commit-before-bake>:assets/models/hero_X.glb` when the hero meshes change.
 - After exporting a GLB: bump the version string in `ModelFactory._loadSingleGLB` (`GW_ASSET_VER`
   fallback) and `CACHE_NAME` in `sw.js`, and add the file to `HD_ASSET_MANIFEST`.
 - Lobby thumbnails: `tools/blender_render_ui_thumbs.py -- weapons [ids…]`.
