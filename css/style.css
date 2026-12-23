@@ -3494,3 +3494,30 @@ body.mobile-mode .kill-feed-item:nth-child(n+4) { display: none; }
 #gw-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 0;
   background: radial-gradient(ellipse 78% 82% at 50% 48%, transparent 58%, rgba(8, 10, 22, .26) 100%); }
 body.gw-post-on #gw-vignette { display: none; }
+
+/* ===== HIT FEEDBACK v2 =====
+   X-shaped hitmarker (4 ticks with an open centre, coloured by shield tier, bigger + gold on
+   headshots) and punchier damage numbers; shield break is a small tag instead of an emoji. */
+#crosshair-hitmarker { border: none !important; width: 26px; height: 26px; transform: scale(0.55); opacity: 0;
+  background:
+    linear-gradient(45deg, transparent calc(50% - 1.2px), var(--hm, #fff) calc(50% - 1.2px), var(--hm, #fff) calc(50% + 1.2px), transparent calc(50% + 1.2px)),
+    linear-gradient(-45deg, transparent calc(50% - 1.2px), var(--hm, #fff) calc(50% - 1.2px), var(--hm, #fff) calc(50% + 1.2px), transparent calc(50% + 1.2px));
+  -webkit-mask: radial-gradient(circle, transparent 0 5.5px, #000 6px); mask: radial-gradient(circle, transparent 0 5.5px, #000 6px);
+  filter: drop-shadow(0 0 1px rgba(0,0,0,.9)); transition: none; }
+#crosshair-hitmarker.active { opacity: 1; animation: gwHmPop .16s ease-out forwards; }
+#crosshair-hitmarker.hs { width: 32px; height: 32px; }
+@keyframes gwHmPop { 0% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); opacity: .9; } }
+.dmg-float { font-family: 'Inter', system-ui, sans-serif; letter-spacing: .5px; -webkit-text-stroke: .6px rgba(0,0,0,.55);
+  animation: gwDmgPop .8s cubic-bezier(.2,.9,.3,1) forwards; }
+.dmg-float.headshot { font-size: 24px; }
+.dmg-brk { display: inline-block; margin-left: 5px; padding: 1px 4px; font-size: 9px; letter-spacing: 1px; vertical-align: middle;
+  color: #0b1020; background: currentColor; border-radius: 2px; -webkit-text-stroke: 0; }
+.dmg-brk { background: #e2e8f0; }
+@keyframes gwDmgPop {
+  0% { opacity: 0; transform: translateY(6px) scale(1.5); }
+  12% { opacity: 1; transform: translateY(0) scale(1.05); }
+  70% { opacity: 1; transform: translateY(-26px) scale(1); }
+  100% { opacity: 0; transform: translateY(-40px) scale(.92); }
+}
+body.mobile-mode .dmg-float { font-size: 15px; }
+body.mobile-mode .dmg-float.headshot { font-size: 19px; }

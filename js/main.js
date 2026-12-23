@@ -5779,16 +5779,18 @@ class GodWarsGame {
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
     el.style.color = color;
-    el.innerHTML = `${isHeadshot ? '✦ ' : ''}${this.stackedDamage}${shieldBroken ? ' 🛡️💥' : ''}`;
+    el.innerHTML = `${this.stackedDamage}${shieldBroken ? '<span class="dmg-brk">BREAK</span>' : ''}`;
     container.appendChild(el);
     this._activeStackEl = el;
 
     const hm = document.getElementById('crosshair-hitmarker');
     if (hm) {
-      hm.style.borderColor = color;
+      hm.style.setProperty('--hm', color);
+      hm.classList.toggle('hs', !!isHeadshot);
+      hm.classList.remove('active'); void hm.offsetWidth;   // restart the pop on rapid hits
       hm.classList.add('active');
       clearTimeout(this.hmTimeout);
-      this.hmTimeout = setTimeout(() => hm.classList.remove('active'), 110);
+      this.hmTimeout = setTimeout(() => hm.classList.remove('active'), 170);
     }
 
     setTimeout(() => el.remove(), 750);
