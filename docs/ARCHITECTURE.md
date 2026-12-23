@@ -67,6 +67,11 @@ loop: `renderer.info.memory.geometries` must stay flat.
   prop's non-glow meshes and bakes role-based surfaces (chipped paint, brushed metal, concrete, wood, cloth)
   into one col + ORM material; glow meshes stay as-is. Re-run `blender_generate_props.py` /
   `blender_generate_interiors.py` first (it skips GLBs that already have textures).
+- Trees: `tools/blender_generate_trees_v2.py [lite pine asgard ygg]` (leaf-card canopies with outward
+  custom normals + painted alpha textures). Runtime: `ModelFactory.foliagePass(root)` (wind, back-face
+  normal fix, alpha shadows); `_instanceGLB` adds per-tree tint. Old `blender_generate_trees.py` is superseded.
+- Rocks: `tools/blender_generate_rocks.py` -> `rock_boulder_{0,1,2}.glb`; `AsgardWorld._buildRocks()` draws every
+  boulder as 3 InstancedMeshes (procedural fallback, swapped to the GLB on load).
 - After exporting a GLB: bump the version string in `ModelFactory._loadSingleGLB` (`GW_ASSET_VER`
   fallback) and `CACHE_NAME` in `sw.js`, and add the file to `HD_ASSET_MANIFEST`.
 - Lobby thumbnails: `tools/blender_render_ui_thumbs.py -- weapons [ids…]`.

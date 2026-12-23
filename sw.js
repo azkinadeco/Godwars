@@ -4,7 +4,7 @@
  * - Network-First with cache fallback for HTML/JS/CSS so code updates apply cleanly while staying offline-playable.
  * - Supports CACHE_ALL_ASSETS pre-download command from the Lobby Install App modal.
  */
-const CACHE_NAME = 'godwars-asgard-v25';
+const CACHE_NAME = 'godwars-asgard-v27';
 const CORE_SHELL = [
   './',
   './index.html',
@@ -54,6 +54,12 @@ const HD_ASSET_MANIFEST = [
   'assets/models/prop_bifrost_gate.glb',
   'assets/models/prop_forge_anvil.glb',
   'assets/models/prop_yggdrasil_tree.glb',
+  'assets/models/prop_tree_lite.glb',
+  'assets/models/prop_pine_tree.glb',
+  'assets/models/prop_asgard_tree.glb',
+  'assets/models/rock_boulder_0.glb',
+  'assets/models/rock_boulder_1.glb',
+  'assets/models/rock_boulder_2.glb',
   'assets/models/prop_jumppad.glb',
   'assets/models/prop_supplybin.glb',
   'assets/models/prop_carepackage.glb',

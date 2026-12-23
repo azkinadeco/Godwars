@@ -24,7 +24,7 @@ window.ModelFactory = {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
     this._glbLoading[assetName] = [];
-    const ver = window.GW_ASSET_VER || '20261223e';
+    const ver = window.GW_ASSET_VER || '20261223h';
     this._loader.load(
       `assets/models/${assetName}.glb?v=${ver}`,
       (gltf) => {
@@ -418,6 +418,61 @@ window.ModelFactory = {
   // sun is often behind the player, so they rendered as black silhouettes. Every FPS lights its
   // viewmodel separately; here a camera-space key + rim term is injected into a clone of the material
   // (world materials are untouched, no extra scene lights -> no extra cost elsewhere).
+  /**
+   * Leaf-card foliage (tools/blender_generate_trees_v2.py: <id>_foliage / <id>_core materials).
+   * - keeps the baked OUTWARD normal on back faces (three flips it for DoubleSide, which turned half
+   *   the cards black and made the crown flicker as the camera moved),
+   * - wind: slow per-tree sway + leaf flutter, phase from the instance position,
+   * - alpha-cut shadow (customDepthMaterial) instead of square card shadows,
+   * - meshes are flagged in userData so the static batcher leaves them (it would drop the depth material).
+   */
+  foliagePass(root) {
+    if (!root) return;
+    const U = this._windU || (this._windU = { value: 0 });
+    const tick = () => { U.value = performance.now() * 0.001; };
+    root.traverse(m => {
+      if (!m.isMesh || !m.material) return;
+      const mat = m.material, n = mat.name || '';
+      const isLeaf = /_foliage$/.test(n), isCore = /_core$/.test(n);
+      if (!isLeaf && !isCore) return;
+      m.userData.gwFoliage = true;
+      if (isLeaf) {
+        if (!mat.userData.gwFoliage) {
+          mat.userData.gwFoliage = true;
+          mat.side = THREE.DoubleSide;
+          mat.alphaTest = mat.alphaTest || 0.5;
+          mat.transparent = false;
+          mat.envMapIntensity = 0.35;
+          const nfb = THREE.ShaderChunk.normal_fragment_begin.replace('normal = normal * faceDirection;', '');
+          mat.onBeforeCompile = (sh) => {
+            sh.uniforms.gwTime = U;
+            sh.vertexShader = 'uniform float gwTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+              #ifdef USE_INSTANCING
+                vec3 gwIp = instanceMatrix[3].xyz;
+              #else
+                vec3 gwIp = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+              #endif
+              float gwH = clamp(transformed.y * 0.14, 0.0, 1.4);
+              float gwSway = sin(gwTime * 1.3 + gwIp.x * 0.13 + gwIp.z * 0.11) * 0.09 * gwH;
+              float gwFl = sin(gwTime * 4.7 + dot(transformed, vec3(1.9, 2.3, 1.3))) * 0.035 * gwH;
+              transformed.x += gwSway + gwFl;
+              transformed.z += gwSway * 0.55 - gwFl * 0.7;
+              transformed.y += gwFl * 0.5;`);
+            sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', nfb);
+          };
+          mat.customProgramCacheKey = () => 'gwFoliage';
+          mat.needsUpdate = true;
+          mat.userData.gwDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.5 });
+        }
+        m.customDepthMaterial = mat.userData.gwDepth;
+        m.onBeforeRender = tick;
+      } else if (!mat.userData.gwFoliage) {
+        mat.userData.gwFoliage = true;
+        mat.envMapIntensity = 0.25;
+      }
+    });
+  },
+
   _fpLit(mat) {
     if (!mat || !mat.isMeshStandardMaterial || mat.userData.gwFpLit) return mat;
     this._fpLitCache = this._fpLitCache || new Map();

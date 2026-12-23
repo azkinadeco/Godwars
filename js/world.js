@@ -22,6 +22,8 @@ const _gwNoise = (x, z) => {
 const _gwFbm = (x, z, oct = 4) => { let v = 0, amp = 0.5, f = 1; for (let i = 0; i < oct; i++) { v += _gwNoise(x * f, z * f) * amp; f *= 2.03; amp *= 0.5; } return v / (1 - Math.pow(0.5, oct)); };
 const _gwRidge = (x, z, oct = 5) => { let v = 0, amp = 0.5, f = 1; for (let i = 0; i < oct; i++) { v += (1 - Math.abs(_gwNoise(x * f, z * f) * 2 - 1)) * amp; f *= 2.1; amp *= 0.5; } return v / (1 - Math.pow(0.5, oct)); };
 
+const _rockDummy = new THREE.Object3D();
+
 class AsgardWorld {
   constructor(scene) {
     this.scene = scene;
@@ -941,6 +943,42 @@ class AsgardWorld {
     this.addSolidWall(cx + width * 0.3, height, cz, 2.6, 1.6, 4.2, hillMat, true);
   }
 
+  _queueRock(variant, matrix) {
+    (this._rockQ || (this._rockQ = [[], [], []]))[variant].push(matrix.clone());
+  }
+
+  /**
+   * All boulders (ridge outcrops + meadow scatter) as 3 InstancedMeshes, one per shape. They start
+   * with the procedural noise boulders and swap to the baked Blender rocks (rock_boulder_N.glb:
+   * chiselled facets, strata, moss) once loaded. Same unit footprint -> colliders unchanged.
+   */
+  _buildRocks() {
+    const Q = this._rockQ;
+    if (!Q) return;
+    this._rockQ = null;
+    Q.forEach((list, k) => {
+      if (!list.length) return;
+      const inst = new THREE.InstancedMesh(this._boulderGeos[k], this.mats.stone, list.length);
+      list.forEach((m, i) => inst.setMatrixAt(i, m));
+      inst.instanceMatrix.needsUpdate = true;
+      inst.castShadow = true; inst.receiveShadow = true;
+      inst.frustumCulled = false; // r128 culls instanced meshes by the base geometry's bounds
+      this.scene.add(inst);
+      const MF = window.ModelFactory;
+      if (!MF || !MF.attachBlenderGLB) return;
+      MF.attachBlenderGLB(`rock_boulder_${k}`, new THREE.Group(), (glb) => {
+        glb.updateMatrixWorld(true);
+        let src = null;
+        glb.traverse(c => { if (!src && c.isMesh) src = c; });
+        if (!src) return;
+        const g = src.geometry.clone().applyMatrix4(src.matrixWorld);
+        inst.geometry = g;
+        inst.material = src.material;
+        if (src.material.envMapIntensity !== undefined) src.material.envMapIntensity = 0.4;
+      });
+    });
+  }
+
   /** Cluster of noise-displaced boulders (shared geometries) with AABB colliders sized to the core. */
   addRockOutcrop(cx, cz, scale = 1, seed = 0) {
     if (!this._boulderGeos) {
@@ -967,12 +1005,12 @@ class AsgardWorld {
       const rr = r * scale;
       const x = cx + ox * scale, z = cz + oz * scale;
       const gy = this.terrainHeightAt(x, z);
-      const m = new THREE.Mesh(this._boulderGeos[(gi + seed) % 3], this.mats.stone);
-      m.position.set(x, gy + rr * 0.32, z);
-      m.scale.set(rr * (1 + 0.15 * ((k + seed) % 2)), rr * 0.95, rr);
-      m.rotation.y = seed * 1.7 + k * 2.3;
-      m.castShadow = true; m.receiveShadow = true;
-      this.scene.add(m);
+      // queued: every boulder on the map is drawn by 3 InstancedMeshes (see _buildRocks)
+      _rockDummy.position.set(x, gy + rr * 0.32, z);
+      _rockDummy.scale.set(rr * (1 + 0.15 * ((k + seed) % 2)), rr * 0.95, rr);
+      _rockDummy.rotation.set(0, seed * 1.7 + k * 2.3, 0);
+      _rockDummy.updateMatrix();
+      this._queueRock((gi + seed) % 3, _rockDummy.matrix);
       const core = rr * 0.62, top = gy + rr * 0.32 + rr * 0.62;
       this.colliders.push({ minX: x - core, maxX: x + core, minZ: z - core, maxZ: z + core, minY: gy - 1, maxY: top, isClimbable: true });
       // ballistic shell ~ the visible boulder (the movement core above is deliberately smaller)
@@ -1550,7 +1588,7 @@ class AsgardWorld {
     yggGroup.add(trunk);
     this.scene.add(yggGroup);
     if (window.ModelFactory && window.ModelFactory.attachBlenderGLB) {
-      window.ModelFactory.attachBlenderGLB('prop_yggdrasil_tree', yggGroup, null, trunk);
+      window.ModelFactory.attachBlenderGLB('prop_yggdrasil_tree', yggGroup, (glb) => window.ModelFactory.foliagePass(glb), trunk);
     }
     this.colliders.push({
       minX: cx - 5.2, maxX: cx + 5.2,
@@ -1668,7 +1706,7 @@ class AsgardWorld {
       foliage.position.y = 6.2;
       tree.add(trunk, foliage);
       if (window.ModelFactory && window.ModelFactory.attachBlenderGLB) {
-        window.ModelFactory.attachBlenderGLB('prop_asgard_tree', tree, null, [trunk, foliage]);
+        window.ModelFactory.attachBlenderGLB('prop_asgard_tree', tree, (glb) => window.ModelFactory.foliagePass(glb), [trunk, foliage]);
       }
       this.scene.add(tree);
 
@@ -2721,12 +2759,26 @@ class AsgardWorld {
     const holder = new THREE.Group();
     window.ModelFactory.attachBlenderGLB(name, holder, (glb) => {
       glb.updateMatrixWorld(true);
+      if (window.ModelFactory.foliagePass) window.ModelFactory.foliagePass(glb);
       const tmp = new THREE.Matrix4();
+      const tint = new THREE.Color();
       glb.traverse(m => {
         if (!m.isMesh) return;
         const inst = new THREE.InstancedMesh(m.geometry, m.material, matrices.length);
         matrices.forEach((mx, i) => { tmp.multiplyMatrices(mx, m.matrixWorld); inst.setMatrixAt(i, tmp); });
         inst.instanceMatrix.needsUpdate = true;
+        if (m.userData.gwFoliage) {
+          // per-tree colour variation (same tint for a tree's cards and core): no two trees identical
+          matrices.forEach((mx, i) => {
+            const h = Math.sin(i * 12.9898 + matrices.length * 78.233) * 43758.5453, f = h - Math.floor(h);
+            tint.setRGB(0.86 + f * 0.22, 0.9 + ((f * 7.31) % 1) * 0.16, 0.8 + ((f * 3.17) % 1) * 0.14);
+            inst.setColorAt(i, tint);
+          });
+          if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+          inst.customDepthMaterial = m.customDepthMaterial;
+          inst.onBeforeRender = m.onBeforeRender;
+          inst.userData.gwFoliage = true;
+        }
         inst.castShadow = shadows; inst.receiveShadow = true;
         inst.frustumCulled = false; // r128 culls instanced meshes by the base geometry's bounds
         this.scene.add(inst);
@@ -2787,11 +2839,8 @@ class AsgardWorld {
 
     // 2. 110 Sculpted Geological Cliff Boulders (Never inside buildings or roads!)
     const rockCount = 110;
-    const rockGeo = this._boulderGeos ? this._boulderGeos[1].clone().scale(1.45, 1.45, 1.45) : new THREE.DodecahedronGeometry(1.45, 1);
-    rockGeo.translate(0, 0.45, 0);
-    const rockInst = new THREE.InstancedMesh(rockGeo, this.mats.stone, rockCount);
-    rockInst.castShadow = true;
-    rockInst.receiveShadow = true;
+    const rockLocal = new THREE.Matrix4().makeTranslation(0, 0.45, 0).multiply(new THREE.Matrix4().makeScale(1.45, 1.45, 1.45));
+    const rockM = new THREE.Matrix4();
     let rIdx = 0;
     for (let i = 0; i < rockCount * 3 && rIdx < rockCount; i++) {
       const a = rand() * Math.PI * 2;
@@ -2805,12 +2854,10 @@ class AsgardWorld {
       dummy.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
       dummy.scale.set(0.8 + rand() * 1.5, 0.6 + rand() * 1.1, 0.8 + rand() * 1.5);
       dummy.updateMatrix();
-      rockInst.setMatrixAt(rIdx, dummy.matrix);
+      this._queueRock(i % 3, rockM.multiplyMatrices(dummy.matrix, rockLocal));
       rIdx++;
     }
-    rockInst.count = rIdx;
-    rockInst.instanceMatrix.needsUpdate = true;
-    this.scene.add(rockInst);
+    this._buildRocks();
 
     // 3. Instanced Blender forests: broadleaf (lite) in the meadows, pines on cooler / higher ground and
     //    a dense pine belt along the mountain foot so the valley edge reads as forest, not a wall.
