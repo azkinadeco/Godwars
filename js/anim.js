@@ -1281,10 +1281,108 @@
       this._updateFists(game, p, healing, inp, dt, t);
     },
 
+    // Holstered / unarmed: the rigged arms hold the hero's melee weapon (right) with a loose guard
+    // hand (left). Falls back to the fist arms while viewmodel_arm.glb is still loading.
+    _updateMeleeHands(game, p, want, inp, dt, t) {
+      const st = this.st, MF = window.ModelFactory;
+      const hero = p.heroId || 'thor';
+      if (!st.mh || st.mh.src !== hero) {
+        if (!want && !st.mh) return false;
+        const R = MF && MF.buildRiggedArm ? MF.buildRiggedArm(hero) : null;
+        const L = R ? MF.buildRiggedArm(hero) : null;
+        if (!R || !L) return false;
+        if (st.mh) game.camera.remove(st.mh.root);
+        const root = new THREE.Group();
+        // viewmodel scale about each wrist (scaling the camera-space parent would change nothing on screen)
+        R.root.scale.setScalar(VA.MELEE.scale || 1); L.root.scale.setScalar(VA.MELEE.scale || 1);
+        const mirror = new THREE.Group(); mirror.scale.x = -1;     // left arm = mirrored right rig
+        root.add(R.root, mirror); mirror.add(L.root);
+        game.camera.add(root);
+        // weapon in the right fist: grip centre authored in arm space at rest (see buildRiggedArm),
+        // weapon +Y out of the thumb side (arm -X)
+        const wep = MF.createFPMeleeWeapon(hero);
+        const holder = new THREE.Group();
+        const restM = new THREE.Matrix4().compose(R.armPos.hand, R.worldQ.hand, new THREE.Vector3(1, 1, 1));
+        const gripM = new THREE.Matrix4().compose(new THREE.Vector3(VA.MELEE.grip[0], VA.MELEE.grip[1], VA.MELEE.grip[2]),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(VA.MELEE.grip[3], VA.MELEE.grip[4], VA.MELEE.grip[5])), new THREE.Vector3(1, 1, 1));
+        gripM.premultiply(restM.invert());
+        gripM.decompose(holder.position, holder.quaternion, holder.scale);
+        holder.add(wep);
+        R.bones.hand.add(holder);
+        st.mh = { root, R, L, wep, holder, src: hero, a: 0, ph: 0, flinch: 0 };
+      }
+      const M = st.mh;
+      M.a = damp(M.a, want ? 1 : 0, want ? 9 : 16, dt);
+      M.root.visible = M.a > 0.02;
+      if (!M.root.visible) return true;
+      const C = VA.MELEE;
+      const run = clamp(inp.inputLen || 0, 0, 1) * (p.grounded === false ? 0.3 : 1);
+      const spr = p.isSprinting && !p.isSliding ? 1 : 0;
+      st.mhSpr = damp(st.mhSpr || 0, spr, 6, dt);
+      const S = st.mhSpr;
+      M.ph += dt * (1.6 + run * (6.5 + S * 3.5));
+      const ph = M.ph, amp = run * (0.01 + S * 0.03);
+      const breathe = Math.sin(t * 1.7) * 0.005, breatheR = Math.sin(t * 1.7 + 0.6) * 0.02;
+      const swx = st.sway ? st.sway.x.x : 0, swy = st.sway ? st.sway.x.y : 0;
+      // ---- right arm (weapon)
+      const r = C.idleR.slice(), l = C.idleL.slice();
+      // sprint: weapon lowered and pumping, guard hand swings opposite
+      for (let i = 0; i < 8; i++) { r[i] = lerp(r[i], C.sprintR[i], S); l[i] = lerp(l[i], C.sprintL[i], S); }
+      const reachK = clamp(((M.wep.userData.reach || 0.2) - 0.2) / 0.27, 0, 1);   // 0 hammer .. 1 spear / sword
+      r[7] -= reachK * 0.42 * (1 - S); r[0] += reachK * 0.02; r[1] -= reachK * 0.015;
+      r[0] += swx; r[1] += swy + breathe + Math.sin(ph) * amp; r[2] += Math.cos(ph) * amp * 1.4;
+      r[3] += Math.sin(ph) * amp * 3 + breatheR * 0.3; r[5] += breatheR * 0.4;
+      l[0] += swx; l[1] += swy + breathe - Math.sin(ph) * amp; l[2] -= Math.cos(ph) * amp * 1.4;
+      l[3] -= Math.sin(ph) * amp * 3;
+      // ---- melee combo: slash R->L, backhand L->R, forward thrust
+      let grip = 0;
+      if (p.meleeTimer > 0) {
+        const m = clamp(1 - p.meleeTimer / (p._meleeDur || 0.36), 0, 1);
+        const step = p.meleeComboStep || 1;
+        const K = step === 2 ? C.swing2 : step === 3 ? C.swing3 : C.swing1;
+        const wind = sstep(0, 0.2, m), strike = sstep(0.18, 0.46, m), back = sstep(0.6, 1, m);
+        for (let i = 0; i < 8; i++) {
+          let v = lerp(r[i], K.wind[i], wind);
+          v = lerp(v, K.hit[i], strike);
+          r[i] = lerp(v, r[i], back);
+        }
+        l[1] -= 0.03 * strike * (1 - back); l[2] += 0.05 * strike * (1 - back); l[5] += 0.2 * strike * (1 - back);
+        grip = strike * (1 - back);
+        if (m > 0.15 && m < 0.28 && !st._fistVox) { st._fistVox = true; if (window.SFX && window.SFX.playVoice) window.SFX.playVoice('effort', { hero: p.heroId, vol: 0.7 }); }
+      } else st._fistVox = false;
+      const drop = (1 - M.a) * -0.3;
+      this._placeArm(M.R.root, r, drop);
+      this._placeArm(M.L.root, l, drop - S * 0.0);
+      // ---- fingers: tight grip on the weapon (squeezes on the hit), relaxed half-curl on the guard hand
+      const G = C.gripCurl, Lc = C.relaxCurl;
+      const sq = 0.12 * grip;
+      MF.poseRiggedArm(M.R, {
+        curl: { index: [G[0] + sq, G[1] + sq, G[2]], middle: [G[3] + sq, G[4] + sq, G[5]], ring: [G[6] + sq, G[7] + sq, G[8]], pinky: [G[9] + sq, G[10] + sq, G[11]], thumb: [G[12], G[13], G[14]] },
+        spread: { index: -0.04, pinky: 0.02 }, flex: r[6], dev: r[7]
+      });
+      // guard hand: fingers breathe a little (never frozen), open up when sprinting
+      const fl = Math.sin(t * 1.3) * 0.06, op = S * 0.45;
+      const lc = (i, j) => Math.max(0, Lc[i] - op * (j < 2 ? 1 : 0.6) + fl * (j === 0 ? 1 : 0.5));
+      MF.poseRiggedArm(M.L, {
+        curl: { index: [lc(0, 0), lc(1, 1), lc(2, 2)], middle: [lc(3, 0) + 0.06, lc(4, 1) + 0.06, lc(5, 2)], ring: [lc(6, 0) + 0.12, lc(7, 1) + 0.1, lc(8, 2)], pinky: [lc(9, 0) + 0.18, lc(10, 1) + 0.14, lc(11, 2)], thumb: [Lc[12] * (1 - S * 0.7), Lc[13] * (1 - S * 0.7), Lc[14] * (1 - S * 0.5)] },
+        spread: { index: -0.08 - op * 0.08, ring: 0.03, pinky: 0.1 + op * 0.08 }, flex: l[6], dev: l[7]
+      });
+      return true;
+    },
+
+    // pose = [x, y, z, pitch, yaw, roll, wristFlex, wristDev]; the wrist lands on (x, y, z), the forearm
+    // runs back toward the elbow (pitch: elbow down, yaw: elbow out), roll about the forearm.
+    _placeArm(root, P, drop) {
+      root.position.set(P[0], P[1] + (drop || 0), P[2]);
+      root.quaternion.setFromEuler(_fe1.set(P[3], P[4], P[5], 'YXZ'));
+    },
+
     _updateFists(game, p, healing, inp, dt, t) {
       const st = this.st, vm = game.activeViewmodel;
-      const want = !!(p.holstered && p.alive !== false && !p.knocked && !p.skydiving && !healing &&
+      let want = !!(p.holstered && p.alive !== false && !p.knocked && !p.skydiving && !healing &&
         game.viewmodelHolder && game.viewmodelHolder.visible);
+      // rigged arms + hero melee weapon when available; the fists below are the loading fallback
+      if (this._updateMeleeHands(game, p, want, inp, dt, t)) want = false;
       st.fistAlpha = damp(st.fistAlpha || 0, want ? 1 : 0, want ? 9 : 16, dt);
       if (!st.fists) {
         if (!want) return;
@@ -1433,6 +1531,22 @@
   const _m4 = new THREE.Matrix4();
   const _fq1 = new THREE.Quaternion(), _fq2 = new THREE.Quaternion(), _fe1 = new THREE.Euler();
   // guard pose per hand: [x, y, z, rotX, rotY, rotZ, roll about forearm]
+  // rigged melee hands. pose = [x, y, z, pitch, yaw, roll, wristFlex, wristDev] (right-arm space; the left
+  // arm uses the same numbers under a mirror). grip = weapon grip centre in arm rest space + euler.
+  VA.MELEE = {
+    grip: [0, -0.027, -0.094, 0, 0, Math.PI / 2],
+    idleR: [0.205, -0.225, -0.34, 0.62, 0.52, -1.35, 0.0, -0.8],
+    idleL: [0.2, -0.275, -0.35, 0.8, 0.34, -0.75, 0.45, 0.15],
+    sprintR: [0.23, -0.31, -0.36, 0.35, 0.7, -1.2, 0.1, -1.15],
+    sprintL: [0.2, -0.28, -0.33, 0.95, 0.4, -1.1, 0.35, 0.05],
+    // 1: diagonal slash R -> L, 2: backhand L -> R, 3: overhead smash (never aims the forearm down the view axis)
+    swing1: { wind: [0.27, -0.08, -0.36, 0.3, 0.8, -2.0, 0.0, 0.35], hit: [-0.04, -0.26, -0.42, 0.7, 0.15, -0.7, 0.2, -0.75] },
+    swing2: { wind: [0.0, -0.25, -0.38, 0.65, 0.2, -0.5, 0.2, -0.5], hit: [0.28, -0.1, -0.42, 0.35, 0.8, -2.3, -0.1, 0.25] },
+    swing3: { wind: [0.16, -0.02, -0.3, -0.05, 0.55, -1.5, -0.3, 0.6], hit: [0.08, -0.28, -0.44, 0.85, 0.35, -1.5, 0.2, -1.0] },
+    gripCurl: [1.2, 1.45, 0.85, 1.3, 1.5, 0.85, 1.35, 1.5, 0.85, 1.4, 1.45, 0.85, 0.35, 0.5, 0.45],
+    relaxCurl: [1.15, 1.35, 0.75, 1.25, 1.4, 0.8, 1.3, 1.45, 0.8, 1.35, 1.45, 0.8, 0.55, 0.65, 0.55],
+    scale: 1.18
+  };
   VA.FIST = { r: [0.15, -0.1, -0.4, 0.12, 0.22, -0.12, 0], l: [-0.15, -0.09, -0.44, 0.12, -0.22, 0.12, 0] };
   window.ViewAnim = VA;
 })();

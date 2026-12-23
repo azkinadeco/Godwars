@@ -26,7 +26,7 @@ window.ModelFactory = {
   warmCoreAssets() {
     if (this._warmed) return;
     this._warmed = true;
-    const list = ['weapon_m4a1', 'weapon_ak47', 'weapon_kriss', 'weapon_shotgun', 'weapon_sniper', 'weapon_p90', 'weapon_uzi', 'weapon_magnum', 'weapon_bazooka',
+    const list = ['viewmodel_arm', 'weapon_m4a1', 'weapon_ak47', 'weapon_kriss', 'weapon_shotgun', 'weapon_sniper', 'weapon_p90', 'weapon_uzi', 'weapon_magnum', 'weapon_bazooka',
       // then what pops in right after the drop: dropship, building shells, forests, boulders (~1.7 MB)
       'ship_titan', 'bldg_valhalla_pavilion', 'bldg_forge_foundry', 'bldg_skydocks_hangar', 'bldg_helheim_bastion',
       'prop_tree_lite', 'prop_pine_tree', 'prop_asgard_tree', 'rock_boulder_0', 'rock_boulder_1', 'rock_boulder_2', 'prop_yggdrasil_tree'];
@@ -48,7 +48,7 @@ window.ModelFactory = {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
     this._glbLoading[assetName] = [];
-    const ver = window.GW_ASSET_VER || '20261223h';
+    const ver = window.GW_ASSET_VER || '20261224a';
     this._loader.load(
       `assets/models/${assetName}.glb?v=${ver}`,
       (gltf) => {
@@ -367,6 +367,205 @@ window.ModelFactory = {
     return g;
   },
 
+  // ---------------------------------------------------------------------------------------------
+  // Rigged first-person arm (tools/blender_generate_fp_arm.py -> viewmodel_arm.glb). One skinned
+  // right forearm + hand: wrist at the origin, elbow at +Z 0.32, fingers along -Z, palm down (-Y),
+  // thumb on -X. 17 bones (forearm, hand, 5 x 3 finger joints) posed procedurally by ViewAnim.
+  // The left arm is the same rig under a mirror group (scale.x = -1). Returns null until the GLB
+  // has loaded (ViewAnim keeps the old fist arms meanwhile).
+  buildRiggedArm(heroId) {
+    const src = this._glbCache.viewmodel_arm;
+    if (!src) { this._loadSingleGLB('viewmodel_arm'); return null; }
+    const hData = (window.GODWARS_DATA.HEROES || {})[heroId] || { hexColor: 0x38bdf8, hexAccent: 0xfde047 };
+    if (!this._fpTex) this.createWeaponModel('m4a1', heroId, true);
+    const FT = this._fpTex || {};
+    const root = this._cloneSkinned(src.scene);
+    const lin = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+    // dark tactical leather glove (a tan glove read as bare skin at phone size)
+    const glove = new THREE.MeshStandardMaterial({ color: lin(0x3a2e26), roughness: 0.58, metalness: 0, skinning: true });
+    glove.userData.gwEnv = 0.55;
+    const cuff = new THREE.MeshStandardMaterial({ color: lin(0x1f1b18), roughness: 0.66, metalness: 0, skinning: true });
+    cuff.userData.gwEnv = 0.45;
+    const sleeve = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2b2d31).lerp(new THREE.Color(hData.hexColor), 0.12).convertSRGBToLinear(), roughness: 0.92, metalness: 0.04, map: FT.fabricC || null, normalMap: FT.fabricN || null, skinning: true });
+    if (sleeve.normalMap) sleeve.normalScale.set(0.5, 0.5);
+    const plate = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2a2c31).lerp(new THREE.Color(hData.hexColor), 0.18).convertSRGBToLinear(), metalness: 0.4, roughness: 0.48, side: THREE.DoubleSide });
+    plate.userData.gwEnv = 0.35;          // the viewmodel rig's 1.25x sky env turned a metal bracer into a cyan tube
+    const glow = new THREE.MeshBasicMaterial({ color: hData.hexAccent });
+    const byName = { arm_glove: glove, arm_cuff: cuff, arm_sleeve: sleeve };
+    const bones = {};
+    let skinned = null;
+    root.traverse(o => {
+      if (o.isBone) bones[o.name] = o;
+      if (o.isMesh) {
+        const swap = (m) => this._fpLit(byName[(m.name || '').replace(/\.\d+$/, '')] || glove);
+        o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+        o.castShadow = false; o.receiveShadow = false;
+        o.frustumCulled = false;          // camera-attached: bind-pose bounds are wrong once posed
+        if (o.isSkinnedMesh) skinned = o;
+      }
+    });
+    if (!skinned || !bones.hand) return null;
+    // rest frames in arm space (root at identity) -> per-bone local axes for curl / spread
+    root.updateMatrixWorld(true);
+    const rootInvQ = new THREE.Quaternion();
+    root.getWorldQuaternion(rootInvQ).invert();
+    const rest = {}, worldQ = {}, armPos = {};
+    const tq = new THREE.Quaternion(), tv = new THREE.Vector3();
+    for (const n in bones) {
+      const b = bones[n];
+      rest[n] = b.quaternion.clone();
+      worldQ[n] = rootInvQ.clone().multiply(b.getWorldQuaternion(tq));
+      armPos[n] = root.worldToLocal(b.getWorldPosition(tv.set(0, 0, 0)).clone());
+    }
+    const toLocal = (n, axis) => axis.clone().applyQuaternion(worldQ[n].clone().invert()).normalize();
+    const palmN = new THREE.Vector3(0, -1, 0);
+    const axes = {};
+    for (const f of ['index', 'middle', 'ring', 'pinky', 'thumb']) {
+      for (let k = 1; k <= 3; k++) {
+        const n = `${f}_${k}`;
+        if (!bones[n]) continue;
+        const tip = armPos[`${f}_${k + 1}`] || null;
+        let dir;
+        if (tip) dir = tip.clone().sub(armPos[n]).normalize();
+        else dir = armPos[n].clone().sub(armPos[`${f}_${k - 1}`] || armPos.hand).normalize();
+        const toward = f === 'thumb' ? new THREE.Vector3(0.75, -0.66, 0).normalize() : palmN;
+        const curl = new THREE.Vector3().crossVectors(dir, toward).normalize();
+        axes[n] = { curl: toLocal(n, curl), spread: toLocal(n, palmN) };
+      }
+    }
+    axes.hand = { flex: toLocal('hand', new THREE.Vector3(-1, 0, 0)), dev: toLocal('hand', new THREE.Vector3(0, 1, 0)) };
+    if (bones.forearm) axes.forearm = { twist: toLocal('forearm', new THREE.Vector3(0, 0, 1)) };
+    // attach rigid gear to a bone, authored in arm space at rest
+    const attach = (boneName, mesh, pos, quat) => {
+      const b = bones[boneName];
+      const inv = new THREE.Matrix4().copy(b.matrixWorld).invert().multiply(root.matrixWorld);
+      const m = new THREE.Matrix4().compose(pos, quat || new THREE.Quaternion(), mesh.scale.clone());
+      m.premultiply(inv);
+      m.decompose(mesh.position, mesh.quaternion, mesh.scale);
+      mesh.material = this._fpLit(mesh.material);
+      mesh.castShadow = false; mesh.frustumCulled = false;
+      b.add(mesh);
+      return mesh;
+    };
+    const sph = this._fistSph || (this._fistSph = new THREE.SphereGeometry(1, 14, 10));
+    // knuckle guard: hero-tinted plate over the back of the hand
+    const kp = new THREE.Mesh(sph, plate); kp.scale.set(0.034, 0.0065, 0.026);
+    attach('hand', kp, new THREE.Vector3(0, 0.0175, -0.058));
+    // bracer on the forearm + rune strip
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.041, 0.1, 18, 1, true), plate);
+    br.scale.set(1.13, 1, 0.97);
+    attach('forearm', br, new THREE.Vector3(0, 0.002, 0.125), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)));
+    const rs = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.0025, 0.085), glow);
+    attach('forearm', rs, new THREE.Vector3(0, 0.0395, 0.125));
+    return { root, bones, rest, axes, skinned, worldQ, armPos };
+  },
+
+  // Pose helper: finger curl / spread per joint, wrist flex / deviation, forearm twist. `pose`:
+  // { curl: {index:[a,b,c], ...thumb}, spread: {index: s, ...}, flex, dev, twist }
+  poseRiggedArm(R, pose) {
+    const q = this._armQ || (this._armQ = new THREE.Quaternion());
+    const q2 = this._armQ2 || (this._armQ2 = new THREE.Quaternion());
+    for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
+      const c = (pose.curl && pose.curl[f]) || [0, 0, 0];
+      const s = (pose.spread && pose.spread[f]) || 0;
+      for (let k = 1; k <= 3; k++) {
+        const n = `${f}_${k}`, b = R.bones[n], ax = R.axes[n];
+        if (!b || !ax) continue;
+        b.quaternion.copy(R.rest[n]).multiply(q.setFromAxisAngle(ax.curl, c[k - 1] || 0));
+        if (k === 1 && s) b.quaternion.multiply(q2.setFromAxisAngle(ax.spread, s));
+      }
+    }
+    const h = R.bones.hand;
+    h.quaternion.copy(R.rest.hand).multiply(q.setFromAxisAngle(R.axes.hand.flex, pose.flex || 0)).multiply(q2.setFromAxisAngle(R.axes.hand.dev, pose.dev || 0));
+    if (R.bones.forearm && R.axes.forearm) R.bones.forearm.quaternion.copy(R.rest.forearm).multiply(q.setFromAxisAngle(R.axes.forearm.twist, pose.twist || 0));
+  },
+
+  // First-person hero melee weapon, held in the rigged hand. Origin = centre of the grip, +Y = toward
+  // the head / blade (out of the thumb side of the fist). Bevelled extrusions instead of raw boxes.
+  createFPMeleeWeapon(heroId) {
+    const h = (window.GODWARS_DATA.HEROES || {})[heroId] || { hexColor: 0x38bdf8, hexAccent: 0xfde047 };
+    const lin = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+    const FT = this._fpTex || {};
+    const steel = new THREE.MeshStandardMaterial({ color: lin(0xb9c0c8), metalness: 0.9, roughness: 0.28 });
+    const dsteel = new THREE.MeshStandardMaterial({ color: lin(0x3b4048), metalness: 0.85, roughness: 0.38 });
+    const gold = new THREE.MeshStandardMaterial({ color: lin(0xc9973a), metalness: 0.9, roughness: 0.3 });
+    const wrap = new THREE.MeshStandardMaterial({ color: lin(0x3a2a1f), roughness: 0.75, metalness: 0, normalMap: FT.leatherN || null });
+    const glowC = new THREE.Color(h.hexColor);
+    const glow = new THREE.MeshStandardMaterial({ color: lin(0x111111), emissive: glowC, emissiveIntensity: 1.6, roughness: 0.4 });
+    const g = new THREE.Group();
+    const add = (geo, mat, p, r, s) => { const m = new THREE.Mesh(geo, mat); if (p) m.position.set(p[0], p[1], p[2]); if (r) m.rotation.set(r[0], r[1], r[2]); if (s) m.scale.set(s[0], s[1], s[2]); g.add(m); return m; };
+    // bevelled blade from a 2D outline (x = width, y = length), extruded thin along Z
+    const blade = (pts, depth, bevel, mat, y0) => {
+      const sh = new THREE.Shape();
+      sh.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1]);
+      const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.9, bevelSegments: 2, curveSegments: 4 });
+      geo.translate(0, y0 || 0, -depth / 2);
+      geo.computeVertexNormals();
+      return add(geo, mat);
+    };
+    const grip = (len, r) => {
+      add(new THREE.CylinderGeometry(r, r * 1.05, len, 12), wrap);
+      for (let i = 0; i < 4; i++) add(new THREE.TorusGeometry(r * 1.02, r * 0.18, 5, 12), wrap, [0, -len / 2 + (i + 0.5) * len / 4, 0], [Math.PI / 2, 0, 0.3]);
+    };
+    if (heroId === 'thor') {
+      // Mjolnir: short wrapped haft, rune-cut head with bevelled faces
+      grip(0.13, 0.0135);
+      add(new THREE.CylinderGeometry(0.016, 0.016, 0.05, 10), gold, [0, 0.09, 0]);
+      add(new THREE.SphereGeometry(0.02, 12, 8), gold, [0, -0.075, 0]);
+      const hd = new THREE.Shape();
+      const w = 0.062, hh = 0.045, c = 0.012;
+      hd.moveTo(-w + c, -hh); hd.lineTo(w - c, -hh); hd.lineTo(w, -hh + c); hd.lineTo(w, hh - c); hd.lineTo(w - c, hh); hd.lineTo(-w + c, hh); hd.lineTo(-w, hh - c); hd.lineTo(-w, -hh + c);
+      const hg = new THREE.ExtrudeGeometry(hd, { depth: 0.075, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.007, bevelSegments: 2 });
+      hg.translate(0, 0, -0.0375); hg.computeVertexNormals();
+      add(hg, dsteel, [0, 0.155, 0], [0, Math.PI / 2, 0]);
+      add(new THREE.BoxGeometry(0.097, 0.006, 0.139), glow, [0, 0.155, 0]);
+      for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.1, 0.1, 0.008), gold, [0, 0.155, sz * 0.058], null, [1, 1, 1]).scale.set(1.02, 1.02, 1);
+      for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.076, 0.076, 0.012), dsteel, [0, 0.155, sz * 0.066]);
+    } else if (heroId === 'loki') {
+      // Frost dagger: curved leaf blade, gold crossguard
+      grip(0.1, 0.012);
+      add(new THREE.BoxGeometry(0.075, 0.013, 0.022), gold, [0, 0.058, 0]);
+      add(new THREE.SphereGeometry(0.016, 10, 8), gold, [0, -0.06, 0]);
+      blade([[-0.017, 0], [0.017, 0], [0.024, 0.07], [0.012, 0.16], [-0.004, 0.215], [-0.012, 0.12], [-0.02, 0.05]], 0.004, 0.0025, steel, 0.064);
+      blade([[-0.004, 0], [0.004, 0], [0.002, 0.13], [-0.002, 0.13]], 0.009, 0.001, glow, 0.07);
+    } else if (heroId === 'hades') {
+      // Stygian bident, choked up: shaft runs back past the fist
+      add(new THREE.CylinderGeometry(0.012, 0.012, 0.46, 10), dsteel, [0, 0.06, 0]);
+      grip(0.1, 0.0135);
+      add(new THREE.BoxGeometry(0.09, 0.016, 0.02), gold, [0, 0.29, 0]);
+      for (const sx of [-1, 1]) blade([[-0.008, 0], [0.008, 0], [0.004, 0.14], [0, 0.17], [-0.004, 0.14]], 0.006, 0.002, steel, 0.295).position.x = sx * 0.034;
+      add(new THREE.SphereGeometry(0.018, 10, 8), glow, [0, 0.29, 0]);
+    } else if (heroId === 'zeus') {
+      // Master bolt: jagged gold-and-light thunderbolt held at its waist
+      grip(0.08, 0.0135);
+      const bolt = [[-0.012, 0], [0.016, 0], [0.004, 0.06], [0.026, 0.06], [-0.006, 0.17], [0.002, 0.095], [-0.02, 0.095]];
+      blade(bolt, 0.012, 0.003, glow, 0.045);
+      const low = blade(bolt, 0.012, 0.003, glow, 0.045); low.rotation.z = Math.PI;
+      add(new THREE.TorusGeometry(0.02, 0.005, 6, 14), gold, [0, 0.045, 0], [Math.PI / 2, 0, 0]);
+      add(new THREE.TorusGeometry(0.02, 0.005, 6, 14), gold, [0, -0.045, 0], [Math.PI / 2, 0, 0]);
+    } else if (heroId === 'hela') {
+      // Necroblade: long black sword, green edge
+      grip(0.12, 0.0125);
+      add(new THREE.BoxGeometry(0.11, 0.015, 0.026), dsteel, [0, 0.067, 0]);
+      add(new THREE.SphereGeometry(0.017, 10, 8), dsteel, [0, -0.07, 0]);
+      blade([[-0.022, 0], [0.022, 0], [0.018, 0.3], [0, 0.37], [-0.018, 0.3]], 0.006, 0.003, dsteel, 0.074);
+      blade([[-0.003, 0], [0.003, 0], [0.003, 0.29], [-0.003, 0.29]], 0.0105, 0.0008, glow, 0.08);
+    } else {
+      // Valkyrie: winged short spear, leaf blade
+      add(new THREE.CylinderGeometry(0.011, 0.011, 0.42, 10), dsteel, [0, 0.05, 0]);
+      grip(0.1, 0.0135);
+      add(new THREE.CylinderGeometry(0.016, 0.012, 0.04, 10), gold, [0, 0.27, 0]);
+      for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.008, 0.006), gold, [sx * 0.03, 0.275, 0], [0, 0, sx * 0.5]);
+      blade([[-0.02, 0], [0.02, 0], [0.026, 0.06], [0, 0.17], [-0.026, 0.06]], 0.005, 0.003, steel, 0.29);
+      blade([[-0.003, 0], [0.003, 0], [0.002, 0.12], [-0.002, 0.12]], 0.0095, 0.0008, glow, 0.3);
+    }
+    // reach: how far the head / blade sticks out of the fist (long weapons are angled away from the crosshair)
+    g.userData.reach = { thor: 0.2, loki: 0.28, hades: 0.47, zeus: 0.22, hela: 0.45 }[heroId] || 0.46;
+    g.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; m.material = this._fpLit(m.material); } });
+    return g;
+  },
+
   // Glide wings (deployed below 68 m): two feathered wings, 3 rows of tapered feathers merged into one
   // mesh per wing, root-gold -> hero-colour gradient, additive glow. Hinged at the shoulder blades so
   // they unfold on deploy, beat slowly and tilt with banking (see animateGlideWings).
@@ -512,7 +711,7 @@ window.ModelFactory = {
     m = mat.clone();
     m.userData.gwFpLit = true;
     // rough fabric / leather barely reflects: at 1.25x the sky env rimmed every sleeve in glowing cyan
-    m.envMapIntensity = (m.roughness || 0) > 0.8 ? 0.4 : Math.max(m.envMapIntensity || 1, 1.25);
+    m.envMapIntensity = mat.userData.gwEnv != null ? mat.userData.gwEnv : ((m.roughness || 0) > 0.8 ? 0.4 : Math.max(m.envMapIntensity || 1, 1.25));
     m.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         {
