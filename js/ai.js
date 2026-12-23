@@ -343,15 +343,18 @@ class AIContender {
         const pushZ = this.teamId === 0 ? (-10 - Math.random() * 14) : (10 + Math.random() * 14);
         this.moveTarget.set(lx + (Math.random() - 0.5) * 10, 0, pushZ);
       } else if (distToRingCenter > this.game.ringRadius * 0.85) {
+        // A STABLE point inside the ring (per-bot fixed angle offset, not re-randomised every retarget):
+        // a fresh random step each 0.7 s looked like a "new goal" to the stuck watchdog, so a bot pinned
+        // inside a building outside the ring never escaped and bled out in the storm.
         const angle = Math.atan2(
-          this.game.ringCenter.z - this.position.z,
-          this.game.ringCenter.x - this.position.x
-        ) + (Math.random() - 0.5) * 0.4;
-        const step = Math.min(35, distToRingCenter * 0.5);
+          this.position.z - this.game.ringCenter.z,
+          this.position.x - this.game.ringCenter.x
+        ) + ((this.id % 5) - 2) * 0.07;
+        const rr = this.game.ringRadius * 0.55;
         this.moveTarget.set(
-          this.position.x + Math.cos(angle) * step,
+          this.game.ringCenter.x + Math.cos(angle) * rr,
           0,
-          this.position.z + Math.sin(angle) * step
+          this.game.ringCenter.z + Math.sin(angle) * rr
         );
       } else if (this.isAlly && this.game.player && this.game.player.alive) {
         // Allied Squadmates follow Player's Active Ping or stay in squad formation around Player!
@@ -579,9 +582,11 @@ class AIContender {
     const dGoal = Math.hypot(goal.x - this.position.x, goal.z - this.position.z);
     const newGoal = !this._wdGoal || Math.hypot(goal.x - this._wdGoal.x, goal.z - this._wdGoal.z) > 6;
     (this._wdGoal || (this._wdGoal = new THREE.Vector3())).copy(goal);
-    const prev = this._wdDist;
-    this._wdDist = dGoal;
-    if (newGoal || prev === undefined || dGoal < prev - 1.0) { this._stuckStrikes = 0; return; }
+    // progress vs the BEST distance reached for this goal: pacing back and forth on an upper floor
+    // (wall slides, random wander) shaved a metre now and then and kept resetting the strikes
+    const bestD = this._wdDist;
+    if (newGoal || bestD === undefined) { this._wdDist = dGoal; this._stuckStrikes = 0; return; }
+    if (dGoal < bestD - 1.0) { this._wdDist = dGoal; this._stuckStrikes = 0; return; }
     this._stuckStrikes = (this._stuckStrikes || 0) + 1;
     this._escTarget = this._escTarget || new THREE.Vector3();
     // Upper floors / roofs (bots land there from the drop) have no door and bots cannot take stairs.
