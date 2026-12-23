@@ -289,6 +289,131 @@ window.ModelFactory = {
    * Repeat stays 1 — world-space UVs (AsgardWorld._worldUV) give constant texel density.
    * Phones get the 512² copies to keep GPU memory sane.
    */
+  // First-person bare fist (no weapon): a real closed fist in camera space. Knuckles face -Z (forward),
+  // fingers curled under, thumb across the middle phalanges on the inner side, glove + cuff + sleeve
+  // running back toward the bottom screen corner. (The old rig twisted the gun-grip hand and showed
+  // an upturned open palm.) Origin = centre of the fist.
+  buildFistArm(side, heroId) {
+    const hData = (window.GODWARS_DATA.HEROES || {})[heroId] || { hexColor: 0x38bdf8, hexAccent: 0xfde047 };
+    if (!this._fpTex) this.createWeaponModel('m4a1', heroId, true);   // builds the shared fp textures/geometry once
+    const FT = this._fpTex || {}, FG = this._fpGeo;
+    const leather = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x6a5644).convertSRGBToLinear(), roughness: 0.62, metalness: 0, normalMap: FT.leatherN || null });
+    if (leather.normalMap) leather.normalScale.set(0.22, 0.22);
+    const dark = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2a2420).convertSRGBToLinear(), roughness: 0.7, metalness: 0, normalMap: FT.leatherN || null });
+    const sleeve = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2b2d31).lerp(new THREE.Color(hData.hexColor), 0.1).convertSRGBToLinear(), roughness: 0.9, metalness: 0.05, map: FT.fabricC || null, normalMap: FT.fabricN || null });
+    const plate = new THREE.MeshStandardMaterial({ color: new THREE.Color(hData.hexColor).convertSRGBToLinear().multiplyScalar(0.85), metalness: 0.6, roughness: 0.38 });
+    const glow = new THREE.MeshBasicMaterial({ color: hData.hexAccent });
+    const sph = this._fistSph || (this._fistSph = new THREE.SphereGeometry(1, 14, 10));
+    const cyl = this._fistCyl || (this._fistCyl = new THREE.CylinderGeometry(1, 1, 1, 10));
+    const g = new THREE.Group();
+    const hand = new THREE.Group();            // children[0]: hand anchor (anim reads its position)
+    g.add(hand);
+    hand.scale.setScalar(1.45);               // read as a fist at phone resolution next to the bulky sleeve
+    const add = (geo, mat, p, sc, rot) => { const m = new THREE.Mesh(geo, mat); m.position.set(p[0], p[1], p[2]); m.scale.set(sc[0], sc[1], sc[2]); if (rot) m.rotation.set(rot[0], rot[1], rot[2]); hand.add(m); return m; };
+    const inner = -side;                      // toward the screen centre
+    add(sph, leather, [0, 0.004, 0.006], [0.044, 0.036, 0.05]);                       // back of hand / palm mass
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * 0.0205 * -inner;                                            // index finger on the inner side
+      add(sph, leather, [x, 0.016, -0.04], [0.012, 0.0125, 0.013]);                    // knuckles
+      add(cyl, leather, [x, -0.006, -0.046], [0.0105, 0.03, 0.0105], [0, 0, 0]);       // proximal phalanx (front face, vertical)
+      add(sph, leather, [x, -0.022, -0.04], [0.0108, 0.0105, 0.0115]);                 // curled middle phalanx
+    }
+    add(cyl, leather, [inner * 0.006, -0.028, -0.03], [0.012, 0.05, 0.012], [0, 0, Math.PI / 2]);  // thumb across
+    add(sph, leather, [inner * 0.034, -0.024, -0.026], [0.014, 0.013, 0.016]);                     // thumb base
+    add(sph, plate, [side * 0.004, 0.032, -0.008], [0.03, 0.007, 0.034]);                          // knuckle guard plate
+    add(cyl, dark, [0, -0.004, 0.05], [0.036, 0.03, 0.034], [Math.PI / 2, 0, 0]);                  // cuff
+    add(cyl, glow, [0, 0.03, 0.05], [0.004, 0.032, 0.004], [Math.PI / 2, 0, 0]);                   // rune strip
+    // forearm sleeve toward the lower screen corner
+    const dir = new THREE.Vector3(side * 0.22, -0.42, 0.88).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    if (FG && FG.sleeve) {
+      const sl = new THREE.Mesh(FG.sleeve, sleeve); sl.position.set(0, -0.006, 0.085); sl.quaternion.copy(q); g.add(sl);
+      if (FG.bracer) { const br = new THREE.Mesh(FG.bracer, plate); br.position.set(0, -0.006, 0.085).addScaledVector(dir, 0.03); br.quaternion.copy(q); br.rotateY(side > 0 ? 0.4 : Math.PI - 0.4); g.add(br); }
+    }
+    g.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = false; m.material = this._fpLit(m.material); } });
+    if (window.GWPerf) window.GWPerf.mergeRigid(g, true);
+    g.userData.fdir = dir;
+    return g;
+  },
+
+  // Glide wings (deployed below 68 m): two feathered wings, 3 rows of tapered feathers merged into one
+  // mesh per wing, root-gold -> hero-colour gradient, additive glow. Hinged at the shoulder blades so
+  // they unfold on deploy, beat slowly and tilt with banking (see animateGlideWings).
+  buildGlideWings(heroHex) {
+    if (!this._featherGeo) {
+      // tapered feather blade along +X, 1 m long
+      const sh = new THREE.Shape();
+      sh.moveTo(0, -0.05); sh.quadraticCurveTo(0.45, -0.13, 1.0, 0.0); sh.quadraticCurveTo(0.45, 0.1, 0, 0.05); sh.lineTo(0, -0.05);
+      this._featherGeo = new THREE.ShapeGeometry(sh, 6).toNonIndexed();
+    }
+    const base = this._featherGeo;
+    const gold = new THREE.Color(0xffe6a0), hero = new THREE.Color(heroHex || 0x7dd3fc), tipC = new THREE.Color(0xffffff);
+    const mkWing = (side) => {
+      const pos = [], col = [];
+      const v = new THREE.Vector3(), c = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+      const rows = [
+        { n: 9, len: [2.3, 1.25], spread: [0.55, -0.55], z: -0.06, y: 0.0, w: 1.5 },   // primaries
+        { n: 8, len: [1.35, 0.85], spread: [0.5, -0.45], z: -0.03, y: 0.06, w: 1.25 }, // secondaries
+        { n: 6, len: [0.8, 0.55], spread: [0.45, -0.3], z: 0.0, y: 0.1, w: 1.1 }       // coverts
+      ];
+      const pa = base.attributes.position;
+      rows.forEach((r, ri) => {
+        for (let i = 0; i < r.n; i++) {
+          const f = i / (r.n - 1);
+          const len = r.len[0] + (r.len[1] - r.len[0]) * f;
+          const ang = r.spread[0] + (r.spread[1] - r.spread[0]) * f;    // fan: up-and-out to down-and-back
+          e.set(0, side * (0.25 + f * 0.35), side * ang);
+          q.setFromEuler(e);
+          m.compose(new THREE.Vector3(side * 0.05 * f, r.y - f * 0.05, r.z - f * 0.08), q, new THREE.Vector3(side * len, r.w * (0.9 + 0.2 * (1 - f)), 1));
+          for (let k = 0; k < pa.count; k++) {
+            v.fromBufferAttribute(pa, k);
+            const along = v.x;                                         // 0 root .. 1 tip
+            v.applyMatrix4(m);
+            pos.push(v.x, v.y, v.z);
+            c.copy(gold).lerp(hero, Math.min(1, along * 1.25)).lerp(tipC, Math.max(0, along - 0.85) * 2).multiplyScalar((0.35 + 0.4 * (1 - ri * 0.3)) * (0.55 + 0.45 * along));
+            col.push(c.r, c.g, c.b);
+          }
+        }
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.computeBoundingSphere();
+      return g;
+    };
+    if (!this._wingMat) this._wingMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: true });
+    const root = new THREE.Group();
+    root.position.set(0, 1.42, -0.2);      // between the shoulder blades (character faces +Z)
+    const wings = [];
+    for (const side of [-1, 1]) {
+      const hinge = new THREE.Group();
+      hinge.position.set(side * 0.12, 0, 0);
+      const mesh = new THREE.Mesh(mkWing(side), this._wingMat);
+      mesh.frustumCulled = false;
+      hinge.add(mesh);
+      hinge.userData.side = side;
+      root.add(hinge);
+      wings.push(hinge);
+    }
+    root.userData.wings = wings;
+    root.userData.open = 0;
+    root.visible = false;
+    return root;
+  },
+
+  animateGlideWings(root, t, dt, bank = 0) {
+    if (!root || !root.userData.wings) return;
+    const u = root.userData;
+    u.open = Math.min(1, u.open + dt * 3.2);                   // unfold over ~0.3 s
+    const o = 1 - Math.pow(1 - u.open, 3);
+    const beat = Math.sin(t * 3.4) * 0.16 + Math.sin(t * 7.1) * 0.03;
+    for (const w of u.wings) {
+      const sd = w.userData.side;
+      w.rotation.set(0.1, sd * (1.1 - 0.85 * o), sd * (beat - bank * sd * 0.18 + (1 - o) * -0.9));
+      w.scale.setScalar(0.25 + 0.75 * o);
+    }
+  },
+
   // First-person "viewmodel light rig": the gun and hands sit in the camera's own shadow and the world
   // sun is often behind the player, so they rendered as black silhouettes. Every FPS lights its
   // viewmodel separately; here a camera-space key + rim term is injected into a clone of the material
@@ -1013,7 +1138,10 @@ window.ModelFactory = {
         magnum: { r: [0, -0.09, 0.08], l: [-0.02, -0.12, 0.09] },
         shotgun: { r: [0, -0.11, 0.11], l: [0, -0.035, -0.29] },
         sniper:  { r: [0, -0.11, 0.11], l: [0, -0.04, -0.33] },
-        bazooka: { r: [0, -0.11, 0.11], l: [0, -0.08, -0.27] }
+        bazooka: { r: [0, -0.11, 0.11], l: [0, -0.08, -0.27] },
+        // akimbo: each hand on its own Fenrir's pistol grip (sub-guns sit at x -0.28 / +0.02). The m4a1
+        // fallback put the left hand on the right gun's handguard and left the other gun floating.
+        dual_kriss: { r: [0.02, -0.07, 0.11], l: [-0.28, -0.07, 0.11], akimbo: true }
       };
       const grip = GRIPS[weaponId] || GRIPS.m4a1;
       // NOTE: r128 treats hex colours as linear; author these in sRGB and convert, or dark cloth renders pastel.
@@ -1157,7 +1285,8 @@ window.ModelFactory = {
 
       const rightArmGroup = buildHand(1, grip.r, [0.35, -0.55, 0.75]);
       group.add(rightArmGroup);
-      const leftArmGroup = buildHand(-1, grip.l, [-0.72, -0.52, 0.46]);
+      // akimbo left arm mirrors the right one (pistol grip from below), not the support-hand reach
+      const leftArmGroup = buildHand(-1, grip.l, grip.akimbo ? [-0.35, -0.55, 0.75] : [-0.72, -0.52, 0.46]);
       group.add(leftArmGroup);
       // ~31 tiny meshes per arm (finger segments, straps) -> one mesh per material (~5 draw calls/arm).
       // children[0] (the hand anchor) stays: js/anim.js reads its position for reload/heal poses.

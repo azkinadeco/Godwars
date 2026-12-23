@@ -92,21 +92,7 @@ class AIContender {
     this.mesh.add(this.diveTrail);
 
     // Lightweight 3D Divine God-Wings + Halo Canopy for PUBG-style slow mythological descent
-    const wings = new THREE.Group();
-    const wMat = new THREE.MeshBasicMaterial({ color: isAlly ? 0x38bdf8 : hData.hexColor, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
-    const gMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
-    const leftWing = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.06), wMat);
-    leftWing.position.set(-1.3, 1.55, -0.35);
-    leftWing.rotation.z = 0.28;
-    const rightWing = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.06), wMat);
-    rightWing.position.set(1.3, 1.55, -0.35);
-    rightWing.rotation.z = -0.28;
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.06, 6, 18), gMat);
-    halo.rotation.x = Math.PI / 2;
-    halo.position.set(0, 2.55, 0);
-    wings.add(leftWing, rightWing, halo);
-    wings.userData = { leftWing, rightWing, halo };
-    wings.visible = false;
+    const wings = window.ModelFactory.buildGlideWings(isAlly ? 0x38bdf8 : hData.hexColor);
     this.mesh.add(wings);
     this.divineWings = wings;
 
@@ -221,14 +207,12 @@ class AIContender {
       // Auto-deploy Divine God-Wings below 68m just like the player so everyone glides down slowly together!
       if (!this.chuteDeployed && heightAbove <= 68) {
         this.chuteDeployed = true;
+        if (this.divineWings) this.divineWings.userData.open = 0;
       }
       if (this.divineWings) {
         this.divineWings.visible = this.chuteDeployed;
         if (this.chuteDeployed) {
-          const flap = Math.sin(performance.now() * 0.007 + this.id) * 0.16;
-          this.divineWings.userData.leftWing.rotation.z = 0.28 + flap;
-          this.divineWings.userData.rightWing.rotation.z = -0.28 - flap;
-          this.divineWings.userData.halo.rotation.z += dt * 1.4;
+          window.ModelFactory.animateGlideWings(this.divineWings, performance.now() * 0.001 + this.id * 0.7, dt, this._glideBank || 0);
         }
       }
       if (this.diveTrail) this.diveTrail.visible = !this.chuteDeployed;
@@ -240,7 +224,10 @@ class AIContender {
         toDrop.normalize();
         this.position.x += toDrop.x * horizSpeed * dt;
         this.position.z += toDrop.z * horizSpeed * dt;
-        this.mesh.rotation.y = Math.atan2(toDrop.x, toDrop.z);
+        const ny = Math.atan2(toDrop.x, toDrop.z);
+        let dy = ny - this.mesh.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        this._glideBank = THREE.MathUtils.clamp((this._glideBank || 0) * 0.9 + dy * 0.8, -1, 1);
+        this.mesh.rotation.y = ny;
       }
       const fallSpeed = this.chuteDeployed ? 6.4 : 22.0;
       this.position.y -= fallSpeed * dt;

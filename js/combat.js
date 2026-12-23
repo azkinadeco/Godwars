@@ -1255,6 +1255,14 @@ class CombatManager {
       }
       // decals only on static geometry (doors move)
       this.spawnBulletImpact(hitPoint, n, surface, isMythicGold, !(hitCollider && hitCollider.isDoor));
+      // Apex-style: closed doors soak bullets and break when their HP runs out
+      if (hitCollider && hitCollider.isDoor && this.game.world && this.game.world.doors) {
+        const door = this.game.world.doors.find(d => d.collider === hitCollider);
+        if (door && !door.broken) {
+          door.hp = (door.hp == null ? 260 : door.hp) - (weaponData.damage || 20) * (isMythicGold ? 1.2 : 1);
+          if (door.hp <= 0) this.game.world.toggleDoor(door, true);
+        }
+      }
     }
   }
 

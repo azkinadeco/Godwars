@@ -215,7 +215,7 @@
       init: false, px: 0, py: 0, pz: 0, yaw: 0,
       fwd: 0, side: 0, speed: 0, vy: 0, accF: 0, yawRate: 0,
       phase: Math.random() * 6.28, moveW: 0, runW: 0,
-      w: { sprint: 0, slide: 0, crouch: 0, ads: 0, knock: 0, air: 0, heal: 0, reload: 0, melee: 0, nogun: 0, sky: 0, dead: 0 },
+      w: { sprint: 0, slide: 0, crouch: 0, ads: 0, knock: 0, air: 0, heal: 0, reload: 0, melee: 0, nogun: 0, sky: 0, glide: 0, dead: 0 },
       aimPitch: 0, leanF: 0, leanS: 0,
       rec: 0, recV: 0, recYaw: 0, flinch: 0, flinchV: 0, flinchDir: 1,
       land: 0, landV: 0, wasGround: true,
@@ -343,15 +343,16 @@
     tw('dead', dead, 7);
     tw('knock', !dead && !!s.knocked, 6);
     tw('sky', !dead && !!s.skydive, 5);
+    tw('glide', !dead && !!s.glide && !s.skydive, 4);
     tw('slide', !dead && !!s.slide && !s.knocked, 12);
-    tw('air', !dead && !grounded && !s.slide && !s.skydive && !s.knocked, 9);
+    tw('air', !dead && !grounded && !s.slide && !s.skydive && !s.glide && !s.knocked, 9);
     tw('sprint', !dead && !!s.sprint && speed > 4 && !s.ads && !s.firing && !s.fired && !s.knocked && !s.slide && !s.heal, 12);
     tw('crouch', !dead && !!s.crouch && !s.slide && !s.knocked, 9);
     tw('ads', !dead && !!s.ads && !s.knocked && !s.heal, 12);
     tw('heal', !dead && !!s.heal && !s.knocked, 8);
     tw('reload', !dead && s.reload >= 0 && !s.knocked && !s.heal, 10);
     tw('melee', !dead && s.melee >= 0 && !s.knocked, 16);
-    tw('nogun', dead || !!s.noGun || !!s.knocked || !!s.heal || !!s.skydive, 10);
+    tw('nogun', dead || !!s.noGun || !!s.knocked || !!s.heal || !!s.skydive || !!s.glide, 10);
     if (s.reload >= 0) st.reloadT = s.reload;
     if (s.heal) { st.healType = s.heal; st.healT = s.healT || 0; }
     if (s.melee >= 0) st.meleeT = s.melee;
@@ -369,7 +370,7 @@
     const landSq = clamp(-st.land, 0, 0.35);
 
     // ---- gait phase (distance driven so feet roughly track the ground)
-    const mv = clamp(speed / 1.6, 0, 1) * (1 - W.slide) * (1 - W.air) * (1 - W.sky) * (1 - W.dead);
+    const mv = clamp(speed / 1.6, 0, 1) * (1 - W.slide) * (1 - W.air) * (1 - W.sky) * (1 - W.glide) * (1 - W.dead);
     st.moveW = damp(st.moveW, mv, 8, dt);
     st.runW = damp(st.runW, clamp((speed - 2.6) / 4.2, 0, 1), 5, dt);
     const runW = st.runW, moveW = st.moveW;
@@ -391,7 +392,7 @@
     const holdW = 1 - W.nogun;
 
     // idle rifle stance: bladed hips, support shoulder forward
-    const idleW = (1 - moveW) * (1 - W.knock) * (1 - W.dead) * (1 - W.sky);
+    const idleW = (1 - moveW) * (1 - W.knock) * (1 - W.dead) * (1 - W.sky) * (1 - W.glide);
     const blade = holdW * (0.35 * idleW + 0.12 * (1 - idleW)) * (1 - W.sprint);
     // pelvis
     const amp = moveW * (1 - W.crouch * 0.4);
@@ -531,6 +532,21 @@
         lerpB(11, 0.20 + w1 * 0.06, 0, -0.18, k); lerpB(12, 0.68 + w3 * 0.08, 0, 0, k); lerpB(13, 0.48, 0, 0, k);
         lerpB(14, 0.26 - w1 * 0.06, 0, 0.18, k);  lerpB(15, 0.84 - w3 * 0.08, 0, 0, k); lerpB(16, 0.48, 0, 0, k);
       }
+    }
+    // glide (wings deployed): hanging from the wing harness. Legs dangle and swing a little out of
+    // phase, slight forward lean, body banks into turns. (Used to reuse the skydive pose upright,
+    // which read as a stiff statue under the wings.)
+    if (W.glide > 0.001) {
+      const k = W.glide, bank = clamp(s.skyBank || 0, -1, 1);
+      const g1 = Math.sin(t * 2.1), g2 = Math.sin(t * 2.1 + 1.3), g3 = Math.cos(t * 1.4);
+      HIPS.y = lerp(HIPS.y, 0.02 + g3 * 0.02, k);
+      lerpB(0, 0.06, bank * 0.08, bank * 0.16, k);
+      lerpB(1, 0.1 + g3 * 0.02, bank * 0.06, bank * 0.05, k);
+      lerpB(2, 0.06, 0, 0, k);
+      lerpB(3, 0.08, -bank * 0.15, 0, k);
+      lerpB(4, 0.12, -bank * 0.2, 0, k);
+      lerpB(11, -0.22 + g1 * 0.12, 0.04, -0.07 + bank * 0.05, k); lerpB(12, 0.32 + Math.max(0, g1) * 0.25, 0, 0, k); lerpB(13, 0.42, 0, 0, k);
+      lerpB(14, -0.12 + g2 * 0.12, -0.04, 0.07 + bank * 0.05, k); lerpB(15, 0.45 + Math.max(0, g2) * 0.25, 0, 0, k); lerpB(16, 0.42, 0, 0, k);
     }
     // melee: torso twist into the swing
     if (W.melee > 0.001) {
@@ -692,6 +708,14 @@
         freeS.lerp(ls.applyQuaternion(chestM).add(chestP), W.sky);
         freeT.lerp(rs.applyQuaternion(chestM).add(chestP), W.sky);
       }
+      if (W.glide > 0.001) {
+        // both hands up on the harness straps above the shoulders, swaying with the wings
+        const gs = Math.sin(t * 2.1) * 0.03, bank = clamp(s.skyBank || 0, -1, 1);
+        const lg = _v3.set(0.27, 0.36 + gs + bank * 0.05, -0.04);
+        const rg = _v4.set(-0.27, 0.36 - gs - bank * 0.05, -0.04);
+        freeS.lerp(lg.applyQuaternion(chestM).add(chestP), W.glide);
+        freeT.lerp(rg.applyQuaternion(chestM).add(chestP), W.glide);
+      }
       if (W.dead > 0.001 || dead) {
         const kk = dead ? 1 : W.dead;
         freeS.lerp(_v3.set(0.52, 0.2, -0.12).applyQuaternion(chestM).add(chestP), kk);
@@ -791,6 +815,7 @@
       melee: (b._meleeTimer > 0) ? clamp(1 - b._meleeTimer / 0.36, 0, 1) : -1,
       aimPitch: 0, noGun: !!(b.unarmed || b.holstered),
       skydive: !!(b.skydiving && !b.chuteDeployed),
+      glide: !!(b.skydiving && b.chuteDeployed), skyBank: b._glideBank || 0,
       weaponId: b.weaponId, fired: false
     };
     if (b.currentEnemy && b.currentEnemy.position) {
@@ -1268,18 +1293,16 @@
         st.fists = { root: g, armL: null, armR: null, src: null };
       }
       const F = st.fists;
-      if (vm && F.src !== vm && vm.userData.leftArmGroup) {
+      const hero = p.heroId || 'thor';
+      if (F.src !== hero && window.ModelFactory && window.ModelFactory.buildFistArm) {
         if (F.armL) F.root.remove(F.armL);
         if (F.armR) F.root.remove(F.armR);
-        F.armL = vm.userData.leftArmGroup.clone(true);
-        F.armR = vm.userData.rightArmGroup.clone(true);
-        F.armL.visible = F.armR.visible = true;
-        F.armL.userData.hand0 = F.armL.children[0].position.clone();
-        F.armR.userData.hand0 = F.armR.children[0].position.clone();
-        F.armR.userData.fdir = new THREE.Vector3(0.35, -0.55, 0.75).normalize();  // == buildHand forearmDir (models.js)
-        F.armL.userData.fdir = new THREE.Vector3(-0.72, -0.52, 0.46).normalize();
+        F.armL = window.ModelFactory.buildFistArm(-1, hero);
+        F.armR = window.ModelFactory.buildFistArm(1, hero);
+        F.armL.userData.hand0 = new THREE.Vector3();
+        F.armR.userData.hand0 = new THREE.Vector3();
         F.root.add(F.armL, F.armR);
-        F.src = vm;
+        F.src = hero;
       }
       const a = st.fistAlpha;
       F.root.visible = a > 0.02 && !!F.armL;
@@ -1410,6 +1433,6 @@
   const _m4 = new THREE.Matrix4();
   const _fq1 = new THREE.Quaternion(), _fq2 = new THREE.Quaternion(), _fe1 = new THREE.Euler();
   // guard pose per hand: [x, y, z, rotX, rotY, rotZ, roll about forearm]
-  VA.FIST = { r: [0.13, -0.17, -0.37, -0.1, 0.1, -0.3, -1.8], l: [-0.12, -0.16, -0.39, -0.1, -0.1, 0.3, 1.8] };
+  VA.FIST = { r: [0.15, -0.1, -0.4, 0.12, 0.22, -0.12, 0], l: [-0.15, -0.09, -0.44, 0.12, -0.22, 0.12, 0] };
   window.ViewAnim = VA;
 })();

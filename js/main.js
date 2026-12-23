@@ -1628,28 +1628,7 @@ class GodWarsGame {
     this.player.diveTrail = diveTrail;
 
     // 3D Divine God-Wings + Radiant Halo Canopy (deploys below 68m like PUBG parachute in mythological God style!)
-    const divineWings = new THREE.Group();
-    const wingMat = new THREE.MeshBasicMaterial({ color: hData.hexColor, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    const goldWingMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    for (const side of [-1, 1]) {
-      const wingArm = new THREE.Group();
-      wingArm.position.set(side * 0.35, 1.55, -0.25);
-      for (let f = 0; f < 6; f++) {
-        const len = 2.6 - f * 0.28;
-        const feather = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 0.05), f % 2 === 0 ? goldWingMat : wingMat);
-        feather.position.set(side * (len * 0.52), 0.35 - f * 0.22, -0.15 - f * 0.06);
-        feather.rotation.z = side * (0.42 - f * 0.14);
-        feather.rotation.y = side * -0.22;
-        wingArm.add(feather);
-      }
-      divineWings.add(wingArm);
-    }
-    const divineHalo = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.07, 8, 28), goldWingMat);
-    divineHalo.rotation.x = Math.PI / 2;
-    divineHalo.position.set(0, 2.75, 0);
-    divineWings.add(divineHalo);
-    divineWings.userData.halo = divineHalo;
-    divineWings.visible = false;
+    const divineWings = window.ModelFactory.buildGlideWings(hData.hexColor);
     this.player.thirdPersonMesh.add(divineWings);
     this.player.divineWings = divineWings;
     this.player.chuteDeployed = false;
@@ -4446,7 +4425,7 @@ class GodWarsGame {
       // Auto-deploy Divine God Wings at 68m altitude (or manual Space below 115m) for PUBG-style slow controlled landing!
       if (!p.chuteDeployed && (altAboveGround <= 68 || (altAboveGround <= 115 && this.keys['Space']))) {
         p.chuteDeployed = true;
-        if (p.divineWings) p.divineWings.visible = true;
+        if (p.divineWings) { p.divineWings.visible = true; p.divineWings.userData.open = 0; }
         if (window.SFX && window.SFX.playJumpPad) window.SFX.playJumpPad();
         this.showBanner('DIVINE WINGS DEPLOYED • GLIDE TO YOUR LANDING ZONE', '#fde047');
       }
@@ -4477,12 +4456,10 @@ class GodWarsGame {
         }
         if (p.divineWings && p.chuteDeployed) {
           p.divineWings.visible = true;
-          const flap = 1.0 + Math.sin(this.matchTime * 5.2) * 0.08;
-          p.divineWings.scale.set(flap, 1, 1);
-          if (p.divineWings.userData.halo) p.divineWings.userData.halo.rotation.z += dt * 1.8;
+          window.ModelFactory.animateGlideWings(p.divineWings, this.matchTime, dt, moveRight || 0);
         }
         if (window.HeroAnim) {
-          window.HeroAnim.drive(p.thirdPersonMesh, { heroId: p.heroId, skydive: true, skyBank: moveRight || 0, grounded: false, noGun: true, reload: -1, melee: -1 }, dt);
+          window.HeroAnim.drive(p.thirdPersonMesh, { heroId: p.heroId, skydive: !p.chuteDeployed, glide: !!p.chuteDeployed, skyBank: moveRight || 0, grounded: false, noGun: true, reload: -1, melee: -1 }, dt);
         }
       }
 
@@ -4653,7 +4630,8 @@ class GodWarsGame {
 
     // Camera Positioning: 3rd-Person Skydive / 3rd-Person Over-The-Shoulder Action Mode / 1st-Person FPS!
     if (p.skydiving) {
-      if (p.diveTrail) p.diveTrail.visible = true;
+      // (trail visibility is owned by the skydive update: forcing it on here drew the dive trail as a
+      // vertical light pillar through the body once the wings were out)
       const camBack = new THREE.Vector3(Math.sin(p.yaw) * 6.2, 3.2, Math.cos(p.yaw) * 6.2);
       this.camera.position.copy(p.position).add(camBack);
       this.camera.rotation.set(p.pitch - 0.18, p.yaw, 0, 'YXZ');

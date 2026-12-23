@@ -240,12 +240,12 @@ class AsgardWorld {
         roughness: 0.12,
         metalness: 0.85
       }),
-      doorGlass: new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.4,
+      // Energy door: dense enough to read as a door (the 78% light-blue glass looked like an empty
+      // opening, yet it stopped bullets: "invisible wall"). Doors can also be shot down now.
+      doorGlass: new THREE.MeshBasicMaterial({   // unlit: lit variants picked up the POI light/sky and glowed pale
+        color: new THREE.Color(0x16283c).convertSRGBToLinear(),   // r128 hex is linear: raw 0x13253a showed pale blue
         transparent: true,
-        opacity: 0.78
+        opacity: 0.94
       }),
       necroGlow: new THREE.MeshBasicMaterial({ color: 0x14b8a6 }),
       // Structural trims: big slabs/roofs/crates need lit, textured surfaces. Unlit glow or mirror-water
@@ -593,7 +593,17 @@ class AsgardWorld {
       this.mats.gold
     );
     frame.position.y = height - 0.1;
-    doorGroup.add(panel, frame);
+    // glowing edge strips so it reads as a sliding door at a glance (and from the far side)
+    if (!this._doorEdgeMat) this._doorEdgeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+    const edgeGeo = new THREE.BoxGeometry(axis === 'X' ? 0.06 : d + 0.04, height - 0.3, axis === 'X' ? d + 0.04 : 0.06);
+    for (const s of [-1, 1]) {
+      const edge = new THREE.Mesh(edgeGeo, this._doorEdgeMat);
+      if (axis === 'X') edge.position.set(s * (w / 2 - 0.05), height / 2 - 0.1, 0); else edge.position.set(0, height / 2 - 0.1, s * (d / 2 - 0.05));
+      doorGroup.add(edge);
+    }
+    const mid = new THREE.Mesh(new THREE.BoxGeometry(axis === 'X' ? w - 0.2 : d + 0.03, 0.05, axis === 'X' ? d + 0.03 : w - 0.2), this._doorEdgeMat);
+    mid.position.y = height * 0.52;
+    doorGroup.add(panel, frame, mid);
     this.scene.add(doorGroup);
 
     const collider = {
@@ -616,6 +626,7 @@ class AsgardWorld {
       closedZ: z,
       open: false,
       broken: false,
+      hp: 260,
       mesh: doorGroup,
       collider
     };
@@ -2329,7 +2340,7 @@ class AsgardWorld {
         let near = false;
         if (p && p.alive && !p.inDropship && !p.skydiving && Math.abs(p.position.y - d.y) < 2.2) {
           const dx = p.position.x - d.x, dz = p.position.z - d.z;
-          if (dx * dx + dz * dz < 8.0) near = true;
+          if (dx * dx + dz * dz < 10.2) near = true;   // ~3.2 m
         }
         if (!near) {
           for (let j = 0; j < bots.length; j++) {
