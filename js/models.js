@@ -24,7 +24,7 @@ window.ModelFactory = {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
     this._glbLoading[assetName] = [];
-    const ver = window.GW_ASSET_VER || '20261222a';
+    const ver = window.GW_ASSET_VER || '20261223b';
     this._loader.load(
       `assets/models/${assetName}.glb?v=${ver}`,
       (gltf) => {
@@ -289,6 +289,39 @@ window.ModelFactory = {
    * Repeat stays 1 — world-space UVs (AsgardWorld._worldUV) give constant texel density.
    * Phones get the 512² copies to keep GPU memory sane.
    */
+  // First-person "viewmodel light rig": the gun and hands sit in the camera's own shadow and the world
+  // sun is often behind the player, so they rendered as black silhouettes. Every FPS lights its
+  // viewmodel separately; here a camera-space key + rim term is injected into a clone of the material
+  // (world materials are untouched, no extra scene lights -> no extra cost elsewhere).
+  _fpLit(mat) {
+    if (!mat || !mat.isMeshStandardMaterial || mat.userData.gwFpLit) return mat;
+    this._fpLitCache = this._fpLitCache || new Map();
+    let m = this._fpLitCache.get(mat.uuid);
+    if (m) return m;
+    m = mat.clone();
+    m.userData.gwFpLit = true;
+    m.envMapIntensity = Math.max(m.envMapIntensity || 1, 1.25);
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        {
+          vec3 gwN = geometry.normal;
+          vec3 gwKey = normalize(vec3(-0.45, 0.75, 0.55));      // camera space: upper-left, toward viewer
+          float gwNd = max(dot(gwN, gwKey), 0.0);
+          vec3 gwHv = normalize(gwKey + geometry.viewDir);
+          float gwSh = exp2(mix(9.0, 2.5, material.specularRoughness)) ;
+          float gwSp = pow(max(dot(gwN, gwHv), 0.0), gwSh) * (gwSh + 2.0) / 8.0;
+          vec3 gwC = vec3(1.0, 0.96, 0.9) * 1.15;
+          reflectedLight.directDiffuse += gwC * gwNd * BRDF_Diffuse_Lambert(material.diffuseColor);
+          reflectedLight.directSpecular += gwC * gwNd * gwSp * material.specularColor * 0.6;
+          float gwRim = pow(1.0 - max(dot(gwN, geometry.viewDir), 0.0), 3.0);  // edge separation
+          reflectedLight.directSpecular += vec3(0.55, 0.62, 0.75) * gwRim * 0.35 * (material.specularColor + 0.1);
+        }`);
+    };
+    m.customProgramCacheKey = () => 'gwFpLit';
+    this._fpLitCache.set(mat.uuid, m);
+    return m;
+  },
+
   getPBR(name) {
     const key = `pbr_${name}`;
     if (this._texCache[key]) return this._texCache[key];
@@ -949,6 +982,7 @@ window.ModelFactory = {
           if (n.includes('metal')) { m.color.setHex(0x34383f).convertSRGBToLinear(); m.roughness = 0.38; m.metalness = 0.8; }
           else if (n.includes('silver')) { m.color.setHex(0x7a8089).convertSRGBToLinear(); m.roughness = 0.3; m.metalness = 0.85; }
         }
+        if (isFirstPerson && c.material) c.material = this._fpLit(c.material);
       });
     };
     if (weaponId === 'dual_kriss') {
@@ -1117,7 +1151,7 @@ window.ModelFactory = {
         pad.scale.set(0.05, 0.07, 0.03);
         pad.position.copy(wrist.clone().addScaledVector(dir, 0.62)); pad.quaternion.copy(q); pad.translateX(side * 0.065);
         g.add(sleeve, bracer, strip, cuffRing, pad);
-        g.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = false; } });
+        g.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = false; m.material = this._fpLit(m.material); } });
         return g;
       };
 

@@ -150,9 +150,54 @@ RUNES = {
 }
 
 
+def join_objects(objs):
+    """Join meshes without bpy.ops.object.join (it segfaults intermittently in Blender 3.6 on meshes
+    with custom split normals). Keeps materials per face and the weighted custom normals."""
+    tgt = objs[0]
+    mats, normals = [], []
+    bm = bmesh.new()
+    inv = tgt.matrix_world.inverted()
+    for o in objs:
+        me = o.data
+        me.calc_normals_split()
+        rot = (inv @ o.matrix_world).to_3x3()
+        for poly in me.polygons:
+            for li in poly.loop_indices:
+                normals.append((rot @ me.loops[li].normal).normalized())
+        remap = []
+        for m in me.materials:
+            if m not in mats:
+                mats.append(m)
+            remap.append(mats.index(m))
+        tmp = me.copy()
+        tmp.transform(inv @ o.matrix_world)
+        for poly in tmp.polygons:
+            poly.material_index = remap[min(poly.material_index, len(remap) - 1)] if remap else 0
+        bm.from_mesh(tmp)
+        bpy.data.meshes.remove(tmp)
+    new = bpy.data.meshes.new(tgt.name + '_j')
+    bm.to_mesh(new)
+    bm.free()
+    for m in mats:
+        new.materials.append(m)
+    new.use_auto_smooth = True
+    if len(normals) == len(new.loops):
+        new.normals_split_custom_set(normals)
+    old = tgt.data
+    tgt.data = new
+    for o in objs[1:]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    return tgt
+
+
 # ----------------------------------------------------------------------------- gun builder
+POLY = {}
+
 class Gun:
     def __init__(self, gid, glow_hex, poly_rgb):
+        POLY[gid] = poly_rgb
         self.id = gid
         self.objs = []
         self.cutters = []
@@ -460,8 +505,7 @@ class Gun:
         for mname, obs in groups.items():
             tgt = obs[0]
             if len(obs) > 1:
-                with bpy.context.temp_override(active_object=tgt, object=tgt, selected_objects=obs, selected_editable_objects=obs):
-                    bpy.ops.object.join()
+                join_objects(obs)
             key = mname.split('_', 1)[1]
             tgt.name = f'{self.id}_{key}'
             tgt.data.name = tgt.name
@@ -1114,6 +1158,205 @@ def render_views(gun, cam):
         bpy.ops.render.render(write_still=True)
 
 
+
+# ============================================================================ texture bake (v3 look)
+# Flat colours read as black slabs in-game. Bake one texture set per gun in Cycles:
+#   base colour = two-tone coating + bare-steel edge wear + scratches + grime, AO multiplied in
+#   ORM        = R ambient occlusion, G roughness, B metalness (glTF metallicRoughness uses G/B)
+# metal + polymer + gold collapse into ONE material/mesh (glow + glass stay separate) -> fewer draws.
+TEX = int(ARGV[ARGV.index('--tex') + 1]) if '--tex' in ARGV else 1024
+DO_BAKE = '--no-bake' not in ARGV
+
+
+class NB:
+    """Tiny node-graph helper."""
+    def __init__(self, nt):
+        self.nt = nt
+
+    def n(self, kind, **inputs):
+        node = self.nt.nodes.new(kind)
+        for k, v in inputs.items():
+            if k.startswith('_'):
+                setattr(node, k[1:], v)
+            else:
+                self.set(node.inputs[k] if not isinstance(k, int) else node.inputs[k], v)
+        return node
+
+    def set(self, sock, v):
+        if hasattr(v, 'bl_idname') or isinstance(v, bpy.types.NodeSocket):
+            self.nt.links.new(v, sock)
+        else:
+            sock.default_value = v
+
+    def math(self, op, a, b=0.0, clamp=False):
+        m = self.nt.nodes.new('ShaderNodeMath')
+        m.operation = op
+        m.use_clamp = clamp
+        self.set(m.inputs[0], a)
+        self.set(m.inputs[1], b)
+        return m.outputs[0]
+
+    def mrange(self, v, a, b, c=0.0, d=1.0):
+        m = self.nt.nodes.new('ShaderNodeMapRange')
+        m.clamp = True
+        self.set(m.inputs['Value'], v)
+        m.inputs['From Min'].default_value = a
+        m.inputs['From Max'].default_value = b
+        m.inputs['To Min'].default_value = c
+        m.inputs['To Max'].default_value = d
+        return m.outputs['Result']
+
+    def mix(self, fac, a, b, blend='MIX'):
+        m = self.nt.nodes.new('ShaderNodeMixRGB')
+        m.blend_type = blend
+        self.set(m.inputs['Fac'], fac)
+        self.set(m.inputs['Color1'], a)
+        self.set(m.inputs['Color2'], b)
+        return m.outputs['Color']
+
+    def noise(self, vec, scale, detail=4.0, rough=0.55, mapscale=None):
+        if mapscale:
+            mp = self.nt.nodes.new('ShaderNodeMapping')
+            self.set(mp.inputs['Vector'], vec)
+            mp.inputs['Scale'].default_value = mapscale
+            vec = mp.outputs['Vector']
+        t = self.nt.nodes.new('ShaderNodeTexNoise')
+        self.set(t.inputs['Vector'], vec)
+        t.inputs['Scale'].default_value = scale
+        t.inputs['Detail'].default_value = detail
+        t.inputs['Roughness'].default_value = rough
+        return t.outputs['Fac']
+
+
+def _bake_graph(mat, kind, poly_rgb, img, mode):
+    """Rebuild `mat` as an emission graph producing the requested map ('col' or 'orm')."""
+    nt = mat.node_tree
+    nt.nodes.clear()
+    b = NB(nt)
+    out = b.n('ShaderNodeOutputMaterial')
+    tc = b.n('ShaderNodeTexCoord')
+    obj = tc.outputs['Object']
+    geo = b.n('ShaderNodeNewGeometry')
+    ao = b.n('ShaderNodeAmbientOcclusion', _samples=16)
+    ao.inputs['Distance'].default_value = 0.035
+    aof = b.math('POWER', ao.outputs['AO'], 1.1)
+    # edge mask: rounded normal (bevel node) vs true normal -> 1 on convex/concave edges
+    bev = b.n('ShaderNodeBevel', _samples=8)
+    bev.inputs['Radius'].default_value = 0.0016
+    dot = nt.nodes.new('ShaderNodeVectorMath'); dot.operation = 'DOT_PRODUCT'
+    nt.links.new(bev.outputs['Normal'], dot.inputs[0]); nt.links.new(geo.outputs['Normal'], dot.inputs[1])
+    edge = b.mrange(dot.outputs['Value'], 0.975, 0.86)
+    # only convex edges wear (cavities collect grime instead): AO high = exposed
+    exposed = b.mrange(ao.outputs['AO'], 0.6, 0.95)
+    grime = b.mrange(b.noise(obj, 14.0, 6.0, 0.6), 0.35, 0.72)
+    chip = b.mrange(b.noise(obj, 110.0, 3.0, 0.7), 0.46, 0.60)
+    wear = b.math('MULTIPLY', b.math('MULTIPLY', edge, exposed), b.math('ADD', 0.35, chip), clamp=True)
+    wear = b.mrange(wear, 0.28, 0.6)
+    # fine scratches: long thin noise streaks along the barrel axis (object Y in Blender = game -Z)
+    scr = b.mrange(b.noise(obj, 90.0, 2.0, 0.5, mapscale=(1.0, 0.06, 1.0)), 0.66, 0.70)
+    scr = b.math('MULTIPLY', scr, b.mrange(b.noise(obj, 9.0, 2.0), 0.45, 0.7))
+    cav = b.math('SUBTRACT', 1.0, aof)               # crevices
+    if kind == 'metal':
+        coat = (0.052, 0.056, 0.063, 1)
+        coat2 = (0.038, 0.041, 0.047, 1)
+        base = b.mix(grime, coat, coat2)
+        base = b.mix(b.math('MAXIMUM', wear, b.math('MULTIPLY', scr, 0.7)), base, (0.36, 0.37, 0.39, 1))
+        rough = b.math('ADD', 0.46, b.math('MULTIPLY', grime, 0.16))
+        rough = b.math('SUBTRACT', rough, b.math('MULTIPLY', wear, 0.24))
+        metal = b.math('ADD', 0.12, b.math('MULTIPLY', b.math('MAXIMUM', wear, scr), 0.88), clamp=True)
+    elif kind == 'polymer':
+        pr = tuple(min(1.0, c * 3.4) for c in poly_rgb)
+        pr2 = tuple(c * 0.72 for c in pr)
+        base = b.mix(grime, (*pr, 1), (*pr2, 1))
+        lite = tuple(min(1.0, c * 1.8 + 0.02) for c in pr)
+        base = b.mix(b.math('MULTIPLY', wear, 0.55), base, (*lite, 1))
+        rough = b.math('SUBTRACT', b.math('ADD', 0.64, b.math('MULTIPLY', grime, 0.14)), b.math('MULTIPLY', wear, 0.18))
+        metal = 0.0
+    else:  # gold trim
+        base = b.mix(grime, (0.95, 0.62, 0.24, 1), (0.72, 0.45, 0.17, 1))
+        rough = b.math('ADD', 0.24, b.math('MULTIPLY', grime, 0.18))
+        metal = 1.0
+    # grime in crevices + AO
+    base = b.mix(b.math('MULTIPLY', cav, 0.45), base, (0.01, 0.009, 0.008, 1))
+    base = b.mix(1.0, base, aof, 'MULTIPLY')
+    if mode == 'col':
+        col = base
+    else:
+        comb = b.n('ShaderNodeCombineRGB')
+        b.set(comb.inputs['R'], aof); b.set(comb.inputs['G'], rough); b.set(comb.inputs['B'], metal)
+        col = comb.outputs['Image']
+    em = b.n('ShaderNodeEmission')
+    b.set(em.inputs['Color'], col)
+    nt.links.new(em.outputs['Emission'], out.inputs['Surface'])
+    tex = nt.nodes.new('ShaderNodeTexImage')
+    tex.image = img
+    nt.nodes.active = tex
+
+
+def bake_gun(gun, poly_rgb):
+    sc = bpy.context.scene
+    keep = [o for o in gun.objs if o.name.split('_', 1)[1] in ('metal', 'polymer', 'gold')]
+    rest = [o for o in gun.objs if o not in keep]
+    if not keep:
+        return
+    body = keep[0]
+    if len(keep) > 1:
+        join_objects(keep)
+    body.name = body.data.name = f'{gun.id}_body'
+    # UVs
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    bpy.context.view_layer.objects.active = body
+    body.select_set(True)
+    while body.data.uv_layers:
+        body.data.uv_layers.remove(body.data.uv_layers[0])
+    body.data.uv_layers.new(name='UVMap')
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(58), island_margin=0.003, area_weight=0.0, scale_to_bounds=False)
+    bpy.ops.uv.pack_islands(rotate=True, margin=0.003)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    # bake
+    sc.render.engine = 'CYCLES'
+    sc.cycles.device = 'CPU'
+    sc.cycles.samples = 24
+    sc.view_settings.view_transform = 'Standard'
+    sc.render.bake.margin = 6
+    imgs = {}
+    for mode, cs in (('col', 'sRGB'), ('orm', 'Non-Color')):
+        res = TEX if mode == 'col' else TEX // 2          # ORM is low-frequency: half res
+        img = bpy.data.images.new(f'{gun.id}_{mode}', res, res, alpha=False)
+        img.colorspace_settings.name = cs
+        for m in body.data.materials:
+            kind = m.name.split('_', 1)[1]
+            _bake_graph(m, kind, poly_rgb, img, mode)
+        bpy.ops.object.bake(type='EMIT', margin=6, use_clear=True)
+        if os.environ.get('GW_BAKE_DUMP'):
+            img.filepath_raw = os.path.join(os.environ['GW_BAKE_DUMP'], f'{gun.id}_{mode}.png')
+            img.file_format = 'PNG'
+            img.save()
+        img.pack()
+        imgs[mode] = img
+    # final single PBR material
+    fm = bpy.data.materials.new(f'{gun.id}_body')
+    fm.use_nodes = True
+    nt = fm.node_tree
+    bsdf = nt.nodes['Principled BSDF']
+    tc = nt.nodes.new('ShaderNodeTexImage'); tc.image = imgs['col']
+    to = nt.nodes.new('ShaderNodeTexImage'); to.image = imgs['orm']
+    # Separate Color (not the legacy Separate RGB: the 3.6 glTF exporter mis-packed that into
+    # metal = rough = 1 everywhere -> every gun rendered as a black mirror in-game)
+    sep = nt.nodes.new('ShaderNodeSeparateColor')
+    nt.links.new(tc.outputs['Color'], bsdf.inputs['Base Color'])
+    nt.links.new(to.outputs['Color'], sep.inputs['Color'])
+    nt.links.new(sep.outputs['Green'], bsdf.inputs['Roughness'])
+    nt.links.new(sep.outputs['Blue'], bsdf.inputs['Metallic'])
+    for p in body.data.polygons:
+        p.material_index = 0
+    body.data.materials.clear()
+    body.data.materials.append(fm)
+    gun.objs = [body] + rest
+
 # ============================================================================ main
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -1123,9 +1366,12 @@ def main():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         gun = BUILDERS[gid]()
         tris = gun.finalize()
+        if DO_BAKE:
+            bake_gun(gun, POLY.get(gid, (0.02, 0.02, 0.02)))
         path = os.path.join(OUT_DIR, f'weapon_{gid}.glb')
         bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_apply=True,
-                                  export_normals=True, export_tangents=False, export_cameras=False, export_lights=False)
+                                  export_normals=True, export_tangents=False, export_cameras=False, export_lights=False,
+                                  export_image_format='JPEG')
         report.append(f'[WEAPONS-V2] {gid}: {tris} tris, {len(gun.objs)} meshes -> {path}')
         print(report[-1])
         if DO_RENDER:
