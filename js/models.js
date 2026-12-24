@@ -480,14 +480,40 @@ window.ModelFactory = {
     if (R.bones.forearm && R.axes.forearm) R.bones.forearm.quaternion.copy(R.rest.forearm).multiply(q.setFromAxisAngle(R.axes.forearm.twist, pose.twist || 0));
   },
 
+  /** 256px engraved rune plate (map + matching emissive mask) for the Mjolnir faces; cached. */
+  _runeFaceTex() {
+    if (this._runeTex) return this._runeTex;
+    const S = 256, mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+    const cm = mk(), cg = mk(), a = cm.getContext('2d'), b = cg.getContext('2d');
+    // brushed steel base: fine horizontal streaks
+    a.fillStyle = '#8d949d'; a.fillRect(0, 0, S, S);
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 900; i++) { const y = rnd() * S, l = 20 + rnd() * 120, x = rnd() * S; a.strokeStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '20,24,30'},${0.05 + rnd() * 0.08})`; a.lineWidth = 1; a.beginPath(); a.moveTo(x, y); a.lineTo(x + l, y); a.stroke(); }
+    // bevel frame
+    a.strokeStyle = 'rgba(15,18,22,0.85)'; a.lineWidth = 10; a.strokeRect(9, 9, S - 18, S - 18);
+    a.strokeStyle = 'rgba(230,236,244,0.55)'; a.lineWidth = 3; a.strokeRect(17, 17, S - 34, S - 34);
+    b.fillStyle = '#000'; b.fillRect(0, 0, S, S);
+    const both = (fn, glowW) => { a.strokeStyle = 'rgba(12,14,18,0.95)'; fn(a); b.strokeStyle = '#fff'; b.lineWidth = glowW; fn(b); };
+    const C = S / 2;
+    // knot ring with rune ticks
+    both((x) => { x.lineWidth = x === a ? 9 : 4; x.beginPath(); x.arc(C, C, 92, 0, Math.PI * 2); x.stroke(); x.beginPath(); x.arc(C, C, 74, 0, Math.PI * 2); x.stroke(); }, 4);
+    both((x) => { x.lineWidth = x === a ? 6 : 3; for (let i = 0; i < 16; i++) { const t = i / 16 * Math.PI * 2, t2 = t + (i % 2 ? 0.22 : -0.22); x.beginPath(); x.moveTo(C + Math.cos(t) * 76, C + Math.sin(t) * 76); x.lineTo(C + Math.cos(t2) * 90, C + Math.sin(t2) * 90); x.stroke(); } }, 3);
+    // thurisaz: stave + thorn
+    both((x) => { x.lineWidth = x === a ? 16 : 8; x.lineCap = 'square'; x.beginPath(); x.moveTo(C - 18, C - 52); x.lineTo(C - 18, C + 52); x.moveTo(C - 18, C - 26); x.lineTo(C + 26, C); x.lineTo(C - 18, C + 26); x.stroke(); }, 8);
+    const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
+    this._runeTex = { map: tex(cm, true), glow: tex(cg, true) };
+    return this._runeTex;
+  },
+
   // First-person hero melee weapon, held in the rigged hand. Origin = centre of the grip, +Y = toward
   // the head / blade (out of the thumb side of the fist). Bevelled extrusions instead of raw boxes.
+
   createFPMeleeWeapon(heroId) {
     const h = (window.GODWARS_DATA.HEROES || {})[heroId] || { hexColor: 0x38bdf8, hexAccent: 0xfde047 };
     const lin = (hex) => new THREE.Color(hex).convertSRGBToLinear();
     const FT = this._fpTex || {};
     const steel = new THREE.MeshStandardMaterial({ color: lin(0xb9c0c8), metalness: 0.9, roughness: 0.28 });
-    const dsteel = new THREE.MeshStandardMaterial({ color: lin(0x3b4048), metalness: 0.85, roughness: 0.38 });
+    const dsteel = new THREE.MeshStandardMaterial({ color: lin(0x535a64), metalness: 0.85, roughness: 0.36 });
     const gold = new THREE.MeshStandardMaterial({ color: lin(0xc9973a), metalness: 0.9, roughness: 0.3 });
     const wrap = new THREE.MeshStandardMaterial({ color: lin(0x3a2a1f), roughness: 0.75, metalness: 0, normalMap: FT.leatherN || null });
     const glowC = new THREE.Color(h.hexColor);
@@ -518,10 +544,16 @@ window.ModelFactory = {
       hd.moveTo(-w + c, -hh); hd.lineTo(w - c, -hh); hd.lineTo(w, -hh + c); hd.lineTo(w, hh - c); hd.lineTo(w - c, hh); hd.lineTo(-w + c, hh); hd.lineTo(-w, hh - c); hd.lineTo(-w, -hh + c);
       const hg = new THREE.ExtrudeGeometry(hd, { depth: 0.075, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.007, bevelSegments: 2 });
       hg.translate(0, 0, -0.0375); hg.computeVertexNormals();
-      add(hg, dsteel, [0, 0.155, 0], [0, Math.PI / 2, 0]);
+      // caps (the broad sides facing the camera) get the engraved plate too: remap their shape-space UVs to 0..1
+      const rt = this._runeFaceTex(), huv = hg.attributes.uv, cap = hg.groups[0];
+      for (let i = cap.start; i < cap.start + cap.count; i++) huv.setXY(i, (huv.getX(i) + w) / (2 * w), (huv.getY(i) + hh) / (2 * hh));
+      const face = new THREE.MeshStandardMaterial({ color: lin(0xb4bbc4), map: rt.map, emissive: glowC, emissiveMap: rt.glow, emissiveIntensity: 1.25, metalness: 0.75, roughness: 0.42 });
+      face.userData.gwEnv = 0.9;
+      add(hg, [face, dsteel], [0, 0.155, 0], [0, Math.PI / 2, 0]);
       add(new THREE.BoxGeometry(0.097, 0.006, 0.139), glow, [0, 0.155, 0]);
       for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.1, 0.1, 0.008), gold, [0, 0.155, sz * 0.058], null, [1, 1, 1]).scale.set(1.02, 1.02, 1);
-      for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.076, 0.076, 0.012), dsteel, [0, 0.155, sz * 0.066]);
+      // face plates (striking ends): same engraved steel -- Thor's rune (thurisaz) in a knot ring, faint storm glow
+      for (const sz of [-1, 1]) add(new THREE.BoxGeometry(0.076, 0.076, 0.012), [dsteel, dsteel, dsteel, dsteel, face, face], [0, 0.155, sz * 0.066]);
     } else if (heroId === 'loki') {
       // Frost dagger: curved leaf blade, gold crossguard
       grip(0.1, 0.012);
@@ -704,6 +736,7 @@ window.ModelFactory = {
   },
 
   _fpLit(mat) {
+    if (Array.isArray(mat)) return mat.map(x => this._fpLit(x));
     if (!mat || !mat.isMeshStandardMaterial || mat.userData.gwFpLit) return mat;
     this._fpLitCache = this._fpLitCache || new Map();
     let m = this._fpLitCache.get(mat.uuid);

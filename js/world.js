@@ -1388,6 +1388,9 @@ class AsgardWorld {
         float gwPk = smoothstep(0.32, 0.68, texture2D(rockMap, vUv * 0.037).r);
         gC.rgb *= mix(vec3(1.07, 1.03, 0.80), vec3(0.84, 0.95, 0.92), gwPk);
         vec4 rC = mapTexelToLinear(texture2D(rockMap, vUv * 0.55));
+        // sedimentary strata: the same rock texture stretched 30:1 along U gives horizontal bands + cracks
+        float gwSt = texture2D(rockMap, vec2(vUv.x * 0.018, vUv.y * 0.42)).r;
+        rC.rgb *= 0.62 + 0.7 * smoothstep(0.18, 0.75, gwSt);
         vec4 dC = mapTexelToLinear(texture2D(dirtMap, vUv * 0.8));
         vec4 texelColor = mix(gC, dC, clamp(vBlendW.y, 0.0, 1.0));
         texelColor = mix(texelColor, rC, clamp(vBlendW.x, 0.0, 1.0));
@@ -1527,6 +1530,16 @@ class AsgardWorld {
       }
     }
     const row = segA + 1;
+    // V follows the slope's arc length instead of the flat radius: on the 60-70 deg rock faces the old
+    // r/7 mapping smeared grass + rock into vertical grey streaks (the "blurry wall" look up close).
+    for (let ai = 0; ai <= segA; ai++) {
+      let v = radii[0] / 7;
+      for (let ri = 1; ri < radii.length; ri++) {
+        const i0 = ((ri - 1) * row + ai) * 3, i1 = (ri * row + ai) * 3;
+        v += Math.hypot(verts[i1] - verts[i0], verts[i1 + 1] - verts[i0 + 1], verts[i1 + 2] - verts[i0 + 2]) / 7;
+        uvs[(ri * row + ai) * 2 + 1] = v;
+      }
+    }
     for (let ri = 0; ri < radii.length - 1; ri++) {
       for (let ai = 0; ai < segA; ai++) {
         const a = ri * row + ai, b = a + 1, c = a + row, d = c + 1;
@@ -1539,7 +1552,7 @@ class AsgardWorld {
     geo.setIndex(idx);
     geo.computeVertexNormals();
     const n = geo.attributes.normal;
-    const col = new THREE.Color();
+    const col = new THREE.Color(), rockCol = new THREE.Color();
     for (let i = 0; i < n.count; i++) {
       const y = verts[i * 3 + 1];
       const slope = 1 - n.getY(i);
@@ -1548,8 +1561,14 @@ class AsgardWorld {
       // right at the island edge); bare rock takes over from ~10-22 m up
       const footK = Math.min(1, Math.max(0, (y - 10) / 12));
       const rock = Math.min(1, Math.max(0, (slope - 0.22) / 0.16) * footK + Math.max(0, (y - 26) / 14));
-      const snow = Math.min(1, Math.max(0, (y - 44) / 12) * (1 - Math.max(0, (slope - 0.5) / 0.3)));
-      col.setRGB(0.30, 0.42, 0.2).lerp(new THREE.Color(0.7, 0.74, 0.8), rock).convertSRGBToLinear();
+      // snow only on the upper peaks' gentler faces, broken by noise so rock gullies show through
+      // (a soft 44 m+ white blanket read as fog sitting on the range)
+      const sn = _gwNoise(verts[i * 3] * 0.07 - 5.3, verts[i * 3 + 2] * 0.07 + 2.2);
+      const snowLine = 58 + sn * 16;
+      const snow = Math.min(1, Math.max(0, (y - snowLine) / 6) * Math.max(0, 1 - Math.max(0, (slope - 0.32) / 0.18)));
+      // rock: warm slate with per-vertex light/dark variation (the old pale blue-grey + sky light read as fog)
+      const rv = 0.82 + 0.36 * _gwNoise(verts[i * 3] * 0.05 + 3.1, verts[i * 3 + 2] * 0.05 - 1.7);
+      col.setRGB(0.30, 0.42, 0.2).lerp(rockCol.setRGB(0.53 * rv, 0.53 * rv, 0.54 * rv), rock).lerp(rockCol.setRGB(1, 1, 1), snow).convertSRGBToLinear();
       cols.push(col.r, col.g, col.b);
       blend.push(rock, 0.15 * (1 - rock), snow);
     }
