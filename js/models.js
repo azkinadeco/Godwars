@@ -508,6 +508,44 @@ window.ModelFactory = {
   // First-person hero melee weapon, held in the rigged hand. Origin = centre of the grip, +Y = toward
   // the head / blade (out of the thumb side of the fist). Bevelled extrusions instead of raw boxes.
 
+  /** Tall rune-etched blade texture (map + emissive mask), cached per hero + tone. u = across, v = along. */
+  _bladeTex(heroId, dark) {
+    const key = heroId + (dark ? 'd' : 'l');
+    this._bladeTexC = this._bladeTexC || {};
+    if (this._bladeTexC[key]) return this._bladeTexC[key];
+    const W = 128, H = 512, mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+    const cm = mk(), cg = mk(), a = cm.getContext('2d'), b = cg.getContext('2d');
+    let seed = 0; for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483647; seed = seed || 9;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // across the blade: bright honed edges -> mid flat -> dark fuller groove in the centre
+    const g = a.createLinearGradient(0, 0, W, 0);
+    const E = dark ? '#7d838c' : '#f4f7fb', M = dark ? '#2f343b' : '#a7aeb8', F = dark ? '#16191e' : '#6c737d';
+    g.addColorStop(0, E); g.addColorStop(0.14, M); g.addColorStop(0.4, M); g.addColorStop(0.44, F); g.addColorStop(0.56, F); g.addColorStop(0.6, M); g.addColorStop(0.86, M); g.addColorStop(1, E);
+    a.fillStyle = g; a.fillRect(0, 0, W, H);
+    for (let i = 0; i < 500; i++) { const x = rnd() * W, y = rnd() * H, l = 20 + rnd() * 90; a.strokeStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '0,0,0'},${0.04 + rnd() * 0.07})`; a.lineWidth = 1; a.beginPath(); a.moveTo(x, y); a.lineTo(x, y + l); a.stroke(); }
+    b.fillStyle = '#000'; b.fillRect(0, 0, W, H);
+    // dark blades (Hela / Hades) also glow faintly along the edge
+    if (dark) { const eg = b.createLinearGradient(0, 0, W, 0); eg.addColorStop(0, 'rgba(255,255,255,0.75)'); eg.addColorStop(0.07, 'rgba(255,255,255,0)'); eg.addColorStop(0.93, 'rgba(255,255,255,0)'); eg.addColorStop(1, 'rgba(255,255,255,0.75)'); b.fillStyle = eg; b.fillRect(0, H * 0.04, W, H * 0.92); }
+    // a column of elder-futhark-like glyphs down the fuller
+    const cx = W / 2, cell = 34;
+    for (let y = H * 0.07; y < H * 0.78; y += cell) {
+      const strokes = [[0, -0.5, 0, 0.5]];
+      const kinds = Math.floor(rnd() * 5);
+      if (kinds === 0) strokes.push([0, -0.5, 0.42, -0.15], [0, -0.1, 0.42, 0.25]);
+      else if (kinds === 1) strokes.push([0, -0.2, 0.4, -0.5], [0, -0.2, -0.4, -0.5]);
+      else if (kinds === 2) strokes.push([0, -0.5, 0.4, -0.2], [0.4, -0.2, 0, 0.1]);
+      else if (kinds === 3) strokes.push([-0.4, -0.35, 0.4, 0.35], [0.4, -0.35, -0.4, 0.35]);
+      else strokes.push([0, 0, 0.4, -0.4], [0, 0, 0.4, 0.4]);
+      for (const [ctx, w, col] of [[a, 5, 'rgba(8,10,12,0.95)'], [b, 3, '#fff']]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath();
+        for (const st of strokes) { ctx.moveTo(cx + st[0] * cell * 0.55, y + st[1] * cell * 0.7); ctx.lineTo(cx + st[2] * cell * 0.55, y + st[3] * cell * 0.7); }
+        ctx.stroke();
+      }
+    }
+    const tex = (c) => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
+    return (this._bladeTexC[key] = { map: tex(cm), glow: tex(cg) });
+  },
+
   createFPMeleeWeapon(heroId) {
     const h = (window.GODWARS_DATA.HEROES || {})[heroId] || { hexColor: 0x38bdf8, hexAccent: 0xfde047 };
     const lin = (hex) => new THREE.Color(hex).convertSRGBToLinear();
@@ -521,14 +559,27 @@ window.ModelFactory = {
     const g = new THREE.Group();
     const add = (geo, mat, p, r, s) => { const m = new THREE.Mesh(geo, mat); if (p) m.position.set(p[0], p[1], p[2]); if (r) m.rotation.set(r[0], r[1], r[2]); if (s) m.scale.set(s[0], s[1], s[2]); g.add(m); return m; };
     // bevelled blade from a 2D outline (x = width, y = length), extruded thin along Z
-    const blade = (pts, depth, bevel, mat, y0) => {
+    // engraved = the flat faces get a rune-etched steel texture (UVs remapped to the outline's bbox)
+    const engr = (dark) => {
+      const T = this._bladeTex(heroId, dark);
+      const m = new THREE.MeshStandardMaterial({ color: lin(dark ? 0x9aa0a8 : 0xe2e6ec), map: T.map, emissive: glowC, emissiveMap: T.glow, emissiveIntensity: 1.5, metalness: 0.85, roughness: dark ? 0.38 : 0.26 });
+      m.userData.gwEnv = 0.9;
+      return m;
+    };
+    const blade = (pts, depth, bevel, mat, y0, engraved) => {
       const sh = new THREE.Shape();
       sh.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1]);
       const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.9, bevelSegments: 2, curveSegments: 4 });
+      if (engraved) {
+        let x0 = 1e9, x1 = -1e9, ya = 1e9, yb = -1e9;
+        for (const q of pts) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); ya = Math.min(ya, q[1]); yb = Math.max(yb, q[1]); }
+        const uv = geo.attributes.uv, cap = geo.groups[0];
+        for (let i = cap.start; i < cap.start + cap.count; i++) uv.setXY(i, (uv.getX(i) - x0) / (x1 - x0), (uv.getY(i) - ya) / (yb - ya));
+      }
       geo.translate(0, y0 || 0, -depth / 2);
       geo.computeVertexNormals();
-      return add(geo, mat);
+      return add(geo, engraved ? [engraved, mat] : mat);
     };
     const grip = (len, r) => {
       add(new THREE.CylinderGeometry(r, r * 1.05, len, 12), wrap);
@@ -559,21 +610,34 @@ window.ModelFactory = {
       grip(0.1, 0.012);
       add(new THREE.BoxGeometry(0.075, 0.013, 0.022), gold, [0, 0.058, 0]);
       add(new THREE.SphereGeometry(0.016, 10, 8), gold, [0, -0.06, 0]);
-      blade([[-0.017, 0], [0.017, 0], [0.024, 0.07], [0.012, 0.16], [-0.004, 0.215], [-0.012, 0.12], [-0.02, 0.05]], 0.004, 0.0025, steel, 0.064);
-      blade([[-0.004, 0], [0.004, 0], [0.002, 0.13], [-0.002, 0.13]], 0.009, 0.001, glow, 0.07);
+      blade([[-0.017, 0], [0.017, 0], [0.024, 0.07], [0.012, 0.16], [-0.004, 0.215], [-0.012, 0.12], [-0.02, 0.05]], 0.004, 0.0025, steel, 0.064, engr(false));
+      // serpent-horn guard + frost gem pommel
+      for (const sx of [-1, 1]) add(new THREE.TorusGeometry(0.02, 0.0035, 5, 10, Math.PI * 0.55), gold, [sx * 0.03, 0.068, 0], [0, sx < 0 ? Math.PI : 0, -0.25]);
+      add(new THREE.OctahedronGeometry(0.011, 0), glow, [0, -0.074, 0], null, [1, 1.5, 1]);
     } else if (heroId === 'hades') {
       // Stygian bident, choked up: shaft runs back past the fist
       add(new THREE.CylinderGeometry(0.012, 0.012, 0.46, 10), dsteel, [0, 0.06, 0]);
       grip(0.1, 0.0135);
       add(new THREE.BoxGeometry(0.09, 0.016, 0.02), gold, [0, 0.29, 0]);
-      for (const sx of [-1, 1]) blade([[-0.008, 0], [0.008, 0], [0.004, 0.14], [0, 0.17], [-0.004, 0.14]], 0.006, 0.002, steel, 0.295).position.x = sx * 0.034;
-      add(new THREE.SphereGeometry(0.018, 10, 8), glow, [0, 0.29, 0]);
+      const tineM = engr(true);
+      for (const sx of [-1, 1]) blade([[-0.008, 0], [0.008, 0], [0.004, 0.14], [0, 0.17], [-0.004, 0.14]], 0.006, 0.002, dsteel, 0.295, tineM).position.x = sx * 0.034;
+      // barbs on the tines' outer edge, gold collars down the shaft, soul orb in a gold cage
+      for (const sx of [-1, 1]) add(new THREE.ConeGeometry(0.005, 0.03, 4), dsteel, [sx * 0.046, 0.33, 0], [0, 0, sx * 0.55]);
+      for (const y of [0.25, 0.2, -0.1]) add(new THREE.TorusGeometry(0.0135, 0.0028, 5, 12), gold, [0, y, 0], [Math.PI / 2, 0, 0]);
+      add(new THREE.SphereGeometry(0.016, 10, 8), glow, [0, 0.29, 0]);
+      add(new THREE.TorusGeometry(0.019, 0.0022, 4, 14), gold, [0, 0.29, 0], [0, 0, 0]);
+      add(new THREE.TorusGeometry(0.019, 0.0022, 4, 14), gold, [0, 0.29, 0], [0, Math.PI / 2, 0]);
     } else if (heroId === 'zeus') {
       // Master bolt: jagged gold-and-light thunderbolt held at its waist
       grip(0.08, 0.0135);
       const bolt = [[-0.012, 0], [0.016, 0], [0.004, 0.06], [0.026, 0.06], [-0.006, 0.17], [0.002, 0.095], [-0.02, 0.095]];
       blade(bolt, 0.012, 0.003, glow, 0.045);
       const low = blade(bolt, 0.012, 0.003, glow, 0.045); low.rotation.z = Math.PI;
+      // gold casing a little wider than the light core: reads as a forged bolt, not a flat neon sticker
+      const rim = bolt.map(q => [q[0] * 1.32, q[1] * 1.05 - 0.004]);
+      blade(rim, 0.006, 0.002, gold, 0.045);
+      const rlow = blade(rim, 0.006, 0.002, gold, 0.045); rlow.rotation.z = Math.PI;
+      for (const sy of [-1, 1]) add(new THREE.OctahedronGeometry(0.009, 0), glow, [0, sy * 0.012, 0.009], null, [1, 1, 0.6]);
       add(new THREE.TorusGeometry(0.02, 0.005, 6, 14), gold, [0, 0.045, 0], [Math.PI / 2, 0, 0]);
       add(new THREE.TorusGeometry(0.02, 0.005, 6, 14), gold, [0, -0.045, 0], [Math.PI / 2, 0, 0]);
     } else if (heroId === 'hela') {
@@ -581,21 +645,37 @@ window.ModelFactory = {
       grip(0.12, 0.0125);
       add(new THREE.BoxGeometry(0.11, 0.015, 0.026), dsteel, [0, 0.067, 0]);
       add(new THREE.SphereGeometry(0.017, 10, 8), dsteel, [0, -0.07, 0]);
-      blade([[-0.022, 0], [0.022, 0], [0.018, 0.3], [0, 0.37], [-0.018, 0.3]], 0.006, 0.003, dsteel, 0.074);
-      blade([[-0.003, 0], [0.003, 0], [0.003, 0.29], [-0.003, 0.29]], 0.0105, 0.0008, glow, 0.08);
+      add(new THREE.ConeGeometry(0.008, 0.03, 5), dsteel, [0, -0.095, 0], [Math.PI, 0, 0]);
+      // antler-spike crossguard tips and a green gem in the guard
+      for (const sx of [-1, 1]) add(new THREE.ConeGeometry(0.006, 0.045, 5), dsteel, [sx * 0.062, 0.082, 0], [0, 0, -sx * 0.5]);
+      add(new THREE.OctahedronGeometry(0.01, 0), glow, [0, 0.067, 0.014], null, [1, 1.3, 0.6]);
+      add(new THREE.OctahedronGeometry(0.01, 0), glow, [0, 0.067, -0.014], null, [1, 1.3, 0.6]);
+      blade([[-0.022, 0], [0.022, 0], [0.018, 0.3], [0, 0.37], [-0.018, 0.3]], 0.006, 0.003, dsteel, 0.074, engr(true));
     } else {
       // Valkyrie: winged short spear, leaf blade
       add(new THREE.CylinderGeometry(0.011, 0.011, 0.42, 10), dsteel, [0, 0.05, 0]);
       grip(0.1, 0.0135);
       add(new THREE.CylinderGeometry(0.016, 0.012, 0.04, 10), gold, [0, 0.27, 0]);
-      for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.05, 0.008, 0.006), gold, [sx * 0.03, 0.275, 0], [0, 0, sx * 0.5]);
-      blade([[-0.02, 0], [0.02, 0], [0.026, 0.06], [0, 0.17], [-0.026, 0.06]], 0.005, 0.003, steel, 0.29);
-      blade([[-0.003, 0], [0.003, 0], [0.002, 0.12], [-0.002, 0.12]], 0.0095, 0.0008, glow, 0.3);
+      // swept gold wing guard: three tapered feathers a side
+      const feather = [[0, -0.004], [0.006, 0.004], [0.004, 0.05], [0, 0.056], [-0.004, 0.05], [-0.006, 0.004]];
+      for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) {
+        const f = blade(feather.map(q => [q[0], q[1] * (1 - k * 0.2)]), 0.004, 0.0012, gold, 0);
+        f.position.set(sx * 0.012, 0.268 - k * 0.006, 0); f.rotation.z = -sx * (0.85 + k * 0.32);
+      }
+      blade([[-0.02, 0], [0.02, 0], [0.026, 0.06], [0, 0.17], [-0.026, 0.06]], 0.005, 0.003, steel, 0.29, engr(false));
+      for (const y of [0.0, 0.11]) add(new THREE.TorusGeometry(0.0125, 0.0025, 5, 12), gold, [0, y, 0], [Math.PI / 2, 0, 0]);
     }
     // reach: how far the head / blade sticks out of the fist (long weapons are angled away from the crosshair)
     g.userData.reach = { thor: 0.2, loki: 0.28, hades: 0.47, zeus: 0.22, hela: 0.45 }[heroId] || 0.46;
     g.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; m.material = this._fpLit(m.material); } });
-    return g;
+    // blades are held edge-forward, which hid their etched flats from the camera: roll them part-way
+    // toward the viewer inside an outer group (ViewAnim drives the outer group's transform)
+    const roll = { loki: 0.85, hela: 0.8, valkyrie: 0.75, hades: 0.6, zeus: 0.7 }[heroId] || 0;
+    if (!roll) return g;
+    const outer = new THREE.Group();
+    outer.userData = g.userData; g.userData = {};
+    g.rotation.y = roll; outer.add(g);
+    return outer;
   },
 
   // Glide wings (deployed below 68 m): two feathered wings, 3 rows of tapered feathers merged into one
