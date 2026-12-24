@@ -190,7 +190,7 @@ def outward_normals(o, center, up=0.25):
     me.normals_split_custom_set_from_vertices(ns)
 
 
-def grow_skeleton(rng, base, direction, length, radius, depth, max_depth, verts, edges, radii, tips, parent_idx):
+def grow_skeleton(rng, base, direction, length, radius, depth, max_depth, verts, edges, radii, tips, parent_idx, oak=False):
     segs = 3 if depth == 0 else 2
     prev = parent_idx
     pos = base.copy()
@@ -206,24 +206,30 @@ def grow_skeleton(rng, base, direction, length, radius, depth, max_depth, verts,
     if depth >= max_depth:
         tips.append((pos.copy(), radius))
         return
+    # oak: some mid branches carry their own leaf lobe, so the crown is layered instead of one ball on a stick
+    if oak and depth >= 1 and rng.random() < 0.45:
+        tips.append((pos.copy(), radius))
     n_children = rng.randint(2, 3) if depth else rng.randint(4, 5)
     for c in range(n_children):
         ang = (c / n_children) * math.tau + rng.uniform(-0.4, 0.4)
-        tilt = rng.uniform(0.55, 0.95) if depth == 0 else rng.uniform(0.35, 0.8)
+        if oak:
+            tilt = rng.uniform(0.85, 1.2) if depth == 0 else rng.uniform(0.45, 0.95)
+        else:
+            tilt = rng.uniform(0.55, 0.95) if depth == 0 else rng.uniform(0.35, 0.8)
         nd = Vector((math.cos(ang) * math.sin(tilt), math.sin(ang) * math.sin(tilt), math.cos(tilt)))
         nd = (nd + d * 0.35).normalized()
-        grow_skeleton(rng, pos, nd, length * rng.uniform(0.5, 0.65), radius * 0.55, depth + 1, max_depth, verts, edges, radii, tips, prev)
+        grow_skeleton(rng, pos, nd, length * (rng.uniform(0.75, 0.95) if oak and depth == 0 else rng.uniform(0.5, 0.65)), radius * 0.55, depth + 1, max_depth, verts, edges, radii, tips, prev, oak)
 
 
-def build_trunk(name, rng, height, trunk_r, depth, roots, bark_mat, subsurf):
+def build_trunk(name, rng, height, trunk_r, depth, roots, bark_mat, subsurf, oak=False):
     verts, edges, radii, tips = [Vector((0, 0, -0.4))], [], [trunk_r * 1.25], []
     for i in range(roots):
         a = i / roots * math.tau + rng.uniform(-0.2, 0.2)
         p1 = Vector((math.cos(a) * trunk_r * 1.6, math.sin(a) * trunk_r * 1.6, 0.15 * height / 40))
-        p2 = Vector((math.cos(a) * trunk_r * 3.0, math.sin(a) * trunk_r * 3.0, -0.6))
-        verts += [p1, p2]; radii += [trunk_r * 0.55, trunk_r * 0.25]
+        p2 = Vector((math.cos(a) * trunk_r * (2.2 if oak else 3.0), math.sin(a) * trunk_r * (2.2 if oak else 3.0), -0.6))
+        verts += [p1, p2]; radii += ([trunk_r * 0.42, trunk_r * 0.14] if oak else [trunk_r * 0.55, trunk_r * 0.25])
         edges += [(0, len(verts) - 2), (len(verts) - 2, len(verts) - 1)]
-    grow_skeleton(rng, Vector((0, 0, -0.4)), Vector((0, 0, 1)), height * 0.46, trunk_r, 0, depth, verts, edges, radii, tips, 0)
+    grow_skeleton(rng, Vector((0, 0, -0.4)), Vector((0, 0, 1)), height * (0.3 if oak else 0.46), trunk_r, 0, depth, verts, edges, radii, tips, 0, oak)
     me = bpy.data.meshes.new(name + '_bark')
     me.from_pydata([tuple(v) for v in verts], edges, [])
     trunk = bpy.data.objects.new(name + '_bark', me)
@@ -258,13 +264,13 @@ def ico(loc, radius, subdiv=2):
     return bm
 
 
-def build_broadleaf(tid, height, trunk_r, canopy_r, depth, seed, roots, subsurf, cards_per, leaf_pal, bark_col, core_col, glow=None, tex=512):
+def build_broadleaf(tid, height, trunk_r, canopy_r, depth, seed, roots, subsurf, cards_per, leaf_pal, bark_col, core_col, glow=None, tex=512, oak=False):
     rng = random.Random(seed)
     bark = mat_solid(f'{tid}_bark', bark_col, 0.92)
     img = leaf_texture(f'{tid}_leaves', tex, leaf_pal, seed)
     fol = mat_foliage(f'{tid}_foliage', img)
     core = mat_solid(f'{tid}_core', core_col, 0.95)
-    _, tips = build_trunk(tid, rng, height, trunk_r, depth, roots, bark, subsurf)
+    _, tips = build_trunk(tid, rng, height, trunk_r, depth, roots, bark, subsurf, oak)
     crown = Vector((0, 0, 0))
     for (p, _) in tips:
         crown += p
@@ -273,10 +279,10 @@ def build_broadleaf(tid, height, trunk_r, canopy_r, depth, seed, roots, subsurf,
     C = Cards()
     core_bm = bmesh.new()
     for (tip, _) in tips:
-        s = canopy_r * rng.uniform(0.34, 0.46)
-        c = tip + Vector((0, 0, s * 0.15))
+        s = canopy_r * (rng.uniform(0.26, 0.42) if oak else rng.uniform(0.34, 0.46))
+        c = tip + Vector((0, 0, s * (0.3 if oak else 0.15)))
         # opaque core: hides the sky through gaps between cards
-        b = ico(c, s * 0.5, 2)
+        b = ico(c, s * (0.36 if oak else 0.5), 2)
         for v in b.verts:
             w = noise.noise(v.co * (1.3 / s))
             v.co = c + (v.co - c) * (1 + 0.18 * w)
@@ -425,12 +431,12 @@ NEEDLE = [c for c in [(0.12, 0.3, 0.16), (0.16, 0.36, 0.18), (0.2, 0.42, 0.2), (
 
 if 'lite' in ONLY:
     reset()
-    n = build_broadleaf('lite', 8, 0.36, 4.6, 2, 33, 3, False, 15, MEADOW, srgb((0.3, 0.2, 0.13)), srgb((0.2, 0.33, 0.1)))
+    n = build_broadleaf('lite', 8, 0.36, 4.6, 2, 33, 3, False, 15, MEADOW, srgb((0.3, 0.2, 0.13)), srgb((0.2, 0.33, 0.1)), oak=True)
     print('[TREES-V2] lite clusters', n)
     export('prop_tree_lite.glb'); preview('prop_tree_lite.glb')
 if 'asgard' in ONLY:
     reset()
-    n = build_broadleaf('tree', 9, 0.42, 4.8, 2, 21, 4, True, 18, MEADOW, srgb((0.3, 0.2, 0.13)), srgb((0.2, 0.33, 0.1)))
+    n = build_broadleaf('tree', 9, 0.42, 4.8, 2, 24, 4, True, 18, MEADOW, srgb((0.3, 0.2, 0.13)), srgb((0.2, 0.33, 0.1)), oak=True)
     print('[TREES-V2] asgard clusters', n)
     export('prop_asgard_tree.glb'); preview('prop_asgard_tree.glb')
 if 'pine' in ONLY:

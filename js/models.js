@@ -48,7 +48,7 @@ window.ModelFactory = {
     if (!this._loader) this.initGLBPreload();
     if (!this._loader || this._glbCache[assetName] || this._glbLoading[assetName]) return;
     this._glbLoading[assetName] = [];
-    const ver = window.GW_ASSET_VER || '20261224a';
+    const ver = window.GW_ASSET_VER || '20261224b';
     this._loader.load(
       `assets/models/${assetName}.glb?v=${ver}`,
       (gltf) => {
